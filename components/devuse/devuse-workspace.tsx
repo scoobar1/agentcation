@@ -78,12 +78,16 @@ function applyEngineEvent(rs: DevuseRunState, ev: DevuseEngineEvent): DevuseRunS
         ...rs,
         describeResult: { text: ev.text, thumbnailDataUrl: ev.thumbnailDataUrl },
       }
+    case 'lifecycle':
+      return rs
     case 'result':
       return {
         ...rs,
         armingRemainingMs: 0,
         result: { ok: ev.ok, summary: ev.summary },
       }
+    default:
+      return rs
   }
 }
 

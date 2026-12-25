@@ -318,7 +318,7 @@ export async function askInApp(
               };
             }
           } else {
-            await deps.waitForStable(500);
+            await deps.waitForStable(2600);
           }
           await deps.sendEnter();
           verdict = 'VERIFIED';

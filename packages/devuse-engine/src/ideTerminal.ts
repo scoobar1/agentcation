@@ -364,14 +364,32 @@ export async function openIdeTerminal(
     };
   }
 
-  await new Promise((r) => setTimeout(r, 900));
-  const fgAfter = await (deps.getForegroundWindow ?? getForegroundWindowInfo)();
-  const shellsAfter = await countShells();
+  // Poll up to 4.5s for the IDE to finish spawning the new shell process
+  // (VS Code / Cursor can take 1.5-4s while the workbench is still booting).
+  const isMocked = Boolean(deps.countShellsFn);
+  const maxPolls = isMocked ? 1 : 10;
+  const pollIntervalMs = isMocked ? 50 : 450;
+  let fgAfter: ForegroundInfo | null = null;
+  let shellsAfter = shellsBefore;
+  let newShellSpawned = false;
+
+  for (let i = 0; i < maxPolls; i += 1) {
+    await new Promise((r) => setTimeout(r, i === 0 && !isMocked ? 800 : pollIntervalMs));
+    fgAfter = await (deps.getForegroundWindow ?? getForegroundWindowInfo)();
+    shellsAfter = await countShells();
+    if (shellsAfter > shellsBefore) {
+      newShellSpawned = true;
+      break;
+    }
+  }
+  if (newShellSpawned && !isMocked) {
+    // Give the freshly spawned shell prompt a brief moment to initialize before typing.
+    await new Promise((r) => setTimeout(r, 500));
+  }
   const stillFocused = Boolean(
     fgAfter && fgAfter.hwnd !== 0 && (fgAfter.pid === target.pid || fgAfter.pid > 0),
   );
   // Strict verification: a new shell process MUST have spawned (never >=)
-  const newShellSpawned = shellsAfter > shellsBefore;
   const terminalVerified = stillFocused && newShellSpawned;
 
   return {

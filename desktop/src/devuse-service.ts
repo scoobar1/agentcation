@@ -403,10 +403,12 @@ export class DevuseHostService {
 
     this.island.handleEngineEvent(ev)
     const win = this.getMainWindow()
-    if (win && !win.isDestroyed()) {
+    // Keep internal `lifecycle` events out of the renderer IPC stream so older
+    // web builds without a `default:` branch in applyEngineEvent never wipe runState.
+    if (win && !win.isDestroyed() && ev.type !== 'lifecycle') {
       win.webContents.send('devuse:event', ev)
     }
-    if (this.remoteCommandIds.has(ev.id)) {
+    if (this.remoteCommandIds.has(ev.id) && ev.type !== 'lifecycle') {
       void this.relayClient.forwardEvent(ev)
       if (ev.type === 'result') {
         this.remoteCommandIds.delete(ev.id)

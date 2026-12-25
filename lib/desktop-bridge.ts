@@ -31,6 +31,7 @@ export type DevuseEngineEvent =
   | { type: 'question'; id: string; text: string; options: string[] }
   | { type: 'needs_confirmation'; id: string; action: string; risk: 'low' | 'high' }
   | { type: 'describe_result'; id: string; text: string; thumbnailDataUrl?: string }
+  | { type: 'lifecycle'; id: string; state: string; detail?: string }
   | { type: 'result'; id: string; ok: boolean; summary: string }
 
 export interface DevuseDesktopBridge {

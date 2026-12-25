@@ -15,6 +15,7 @@ import {
   loadShortcutDataset,
   normalizeAllowedKey,
   openIdeTerminal,
+  parseCommand,
   pressKeySequence,
   ProceduralMemoryService,
   resolveShortcut,
@@ -941,4 +942,17 @@ test('Shortcuts Dataset v1.0.0: 232 validated entries, zero reserved key leaks, 
   const blocked = await pressKeySequence(['Ctrl+Shift+X'])
   assert.equal(blocked.ok, false)
   assert.equal(blocked.reason, 'disallowed_key')
+})
+
+test('Live Bug Regression: Arabic "واكتبله" parses deterministically to ask_in_app with exact verbatim text', () => {
+  const p1 = parseCommand('افتح شات جي بي تي واكتبله اهلا عامل اي انا ديف يوز بكلمك')
+  assert.equal(p1.intent, 'ask_in_app')
+  assert.equal(p1.needsLlm, false)
+  assert.equal(classifyAiDestination(p1.slots.app ?? ''), 'chatgpt')
+  assert.equal(p1.slots.question, 'اهلا عامل اي انا ديف يوز بكلمك')
+
+  const p2 = parseCommand('افتح شات جي بي تيه واكتبله اهلا انا ديف يوز بكلمك')
+  assert.equal(p2.intent, 'ask_in_app')
+  assert.equal(classifyAiDestination(p2.slots.app ?? ''), 'chatgpt')
+  assert.equal(p2.slots.question, 'اهلا انا ديف يوز بكلمك')
 })

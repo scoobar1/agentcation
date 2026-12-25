@@ -153,13 +153,18 @@ function parseSingleClause(raw: string, t0: number): ParsedCommand {
   }
 
   const askMatch =
-    /^(?:افتح|شغل|open)\s+(.+?)\s+(?:واساله|واسأله|وقوله|وقله|واطلب\s+منه|and\s+ask(?:\s+it)?|and\s+tell(?:\s+it)?)\s+(.+)$/i.exec(
+    /^(?:افتح|شغل|open)\s+(.+?)\s+(?:واساله|واسأله|وقوله|وقله|وقلو|واكتبله|واكتب\s+له|واكتبلو|واكتب\s+فيه|واكتب|وابعتله|وابعت\s+له|وارسله|واطلب\s+منه|and\s+ask(?:\s+it)?|and\s+tell(?:\s+it)?|and\s+type|and\s+write|and\s+send|and\s+message)\s+(.+)$/i.exec(
       norm,
     );
   if (askMatch) {
     const targetApp = askMatch[1].trim();
-    const rawQ = trimmed.replace(/^.+?(?:واساله|واسأله|وقوله|وقله|واطلب\s+منه|and\s+ask(?:\s+it)?|and\s+tell(?:\s+it)?)\s+/i, '').trim();
-    const readReply = /(?:وقولي\s+قال\s+ايه|and\s+tell\s+me\s+what\s+it\s+said)/i.test(norm);
+    const rawQ = trimmed
+      .replace(
+        /^.+?(?:واساله|واسأله|وقوله|وقله|وقلو|واكتبله|واكتب\s+له|واكتبلو|واكتب\s+فيه|واكتب|وابعتله|وابعت\s+له|وارسله|واطلب\s+منه|and\s+ask(?:\s+it)?|and\s+tell(?:\s+it)?|and\s+type|and\s+write|and\s+send|and\s+message)\s+/i,
+        '',
+      )
+      .trim();
+    const readReply = /(?:وقولي\s+قال\s+ايه|وقولي\s+رد\s+ايه|and\s+tell\s+me\s+what\s+it\s+said)/i.test(norm);
     return makeResult(
       'ask_in_app',
       trimmed,
