@@ -1,7 +1,7 @@
 {
   "name": "agentication-desktop",
   "productName": "Agentication",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "Agentication desktop app for Windows — AI agents for customer support and incident response",
   "author": {
