@@ -518,6 +518,7 @@ Colloquial & typo examples:
 - "افتح شات جي بي تي واساله عن افضل فريمورك للويب" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"chatgpt","question":"افضل فريمورك للويب"}}]}
 - "افتح جيميناي واساله عن خطة تعلم بايثون وقولي رد ايه" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"gemini","question":"خطة تعلم بايثون","readReply":true}}]}
 - "افتح كلود واساله عن الفرق بين REST و GraphQL" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"claude","question":"الفرق بين REST و GraphQL"}}]}
+- "افتح كروم وشغل يوتيوب وبعدها ابحث عن lofi coding music" -> {"tasks":[{"id":"t1","tool":"open_url","args":{"url":"https://www.youtube.com/results?search_query=lofi+coding+music"}},{"id":"t2","tool":"maximize_window","args":{"app":"chrome"}}]}
 - "ابحث في التطبيق ده عن احمد" -> {"tasks":[{"id":"t1","tool":"in_app_search","args":{"query":"احمد","preferVisualIcon":true}}]}
 - "اكتب hello في خانة البحث واضغط انتر" -> {"tasks":[{"id":"t1","tool":"type_text","args":{"text":"hello","field":"البحث","submit":true}}]}
 - "افتح كرسر وبعدها اقرا الشاشه هتلاقي مشروع اسمه football app اضغط عليه بالماوس" -> {"tasks":[{"id":"t1","tool":"open_app","args":{"query":"cursor"}},{"id":"t2","tool":"click_on_screen","args":{"target":"football app"}}]}

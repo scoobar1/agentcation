@@ -956,3 +956,64 @@ test('Live Bug Regression: Arabic "واكتبله" parses deterministically to a
   assert.equal(classifyAiDestination(p2.slots.app ?? ''), 'chatgpt')
   assert.equal(p2.slots.question, 'اهلا انا ديف يوز بكلمك')
 })
+
+test('Live Bug Regression v0.3.2: Arabic ChatGPT & Gemini type directly into box (never blank ?q=), and open ChatGPT Desktop is preferred', async () => {
+  // 1) Arabic ChatGPT when desktop not open -> opens base chatgpt.com (NOT ?q=), types Arabic, presses Enter
+  let openedUrl = ''
+  let typedText = ''
+  let enterSent = false
+  const arGpt = await askInApp(
+    { targetApp: 'chatgpt', question: 'اهلا عامل اي انا ديف يوز بكلمك' },
+    {
+      openUrl: async (u) => {
+        openedUrl = u
+        return { ok: true }
+      },
+      focusDesktopApp: async () => ({ ok: false }),
+      focusInputViaUia: async () => true,
+      typeQuestion: async (q) => {
+        typedText = q
+        return { ok: true }
+      },
+      sendEnter: async () => {
+        enterSent = true
+        return { ok: true }
+      },
+      waitForStable: async () => undefined,
+      readReplyViaDescribe: async () => ({ ok: true, summary: '' }),
+      assertRisky: () => undefined,
+      skipVisibilityGate: true,
+    },
+  )
+  assert.equal(arGpt.ok, true)
+  assert.equal(openedUrl, 'https://chatgpt.com/')
+  assert.equal(typedText, 'اهلا عامل اي انا ديف يوز بكلمك')
+  assert.equal(enterSent, true)
+
+  // 2) ChatGPT Desktop already open -> uses Desktop directly without opening browser!
+  let webCalled = false
+  let deskTyped = ''
+  const deskGpt = await askInApp(
+    { targetApp: 'chatgpt', question: 'اهلا انا ديف يوز' },
+    {
+      openUrl: async () => {
+        webCalled = true
+        return { ok: true }
+      },
+      focusDesktopApp: async () => ({ ok: true, title: 'ChatGPT' }),
+      focusInputViaUia: async () => true,
+      typeQuestion: async (q) => {
+        deskTyped = q
+        return { ok: true }
+      },
+      sendEnter: async () => ({ ok: true }),
+      waitForStable: async () => undefined,
+      readReplyViaDescribe: async () => ({ ok: true, summary: '' }),
+      assertRisky: () => undefined,
+      skipVisibilityGate: true,
+    },
+  )
+  assert.equal(deskGpt.ok, true)
+  assert.equal(webCalled, false)
+  assert.equal(deskTyped, 'اهلا انا ديف يوز')
+})

@@ -240,57 +240,122 @@ export async function askInApp(
   let pathUsed: AskInAppResult['pathUsed'] = 'type_fallback';
   let verdict: AskInAppResult['verdict'] = 'UNVERIFIED';
   let usedUrl: string | undefined;
+  let handled = false;
 
-  if (dest !== 'other' && opts.preferWeb !== false) {
-    // Gemini web does NOT reliably pre-fill `?q=` -> open base URL, wait for input box, type & verify!
-    // When visual inputFieldDeps are available, use verified input-field typing for Gemini (and fallback for ChatGPT/Claude).
-    const useVisualInputFirst =
-      dest === 'gemini' && Boolean(deps.inputFieldDeps?.locateViaVision && deps.inputFieldDeps?.clickAt);
-
-    if (useVisualInputFirst && deps.inputFieldDeps) {
-      const baseUrl = AI_BASE_URLS[dest];
-      const opened = await deps.openUrl(baseUrl);
-      if (opened.ok) {
-        usedUrl = baseUrl;
-        const readiness = await waitForAiInputReady(
-          dest,
-          deps.inputFieldDeps,
-          deps.waitForStable,
-          opts.signal,
-        );
-        if (!readiness.ready) {
-          return {
-            ok: false,
-            destination: dest,
-            pathUsed: 'visual_verified_input',
-            verdict: 'FAILED',
-            url: usedUrl,
-            reason: readiness.reason,
-            summary: readiness.errorDetail || `تعذر تجهيز مربع الكتابة في ${dest}.`,
-          };
-        }
+  // 1) If target is ChatGPT and the user did NOT explicitly ask for web/browser,
+  // try focusing an already-open ChatGPT Desktop window first!
+  if (dest === 'chatgpt' && opts.preferWeb !== true) {
+    const desk = await deps.focusDesktopApp('ChatGPT').catch(() => ({ ok: false }));
+    if (desk.ok) {
+      await deps.waitForStable(600);
+      if (deps.inputFieldDeps) {
         const typedRes = await typeIntoFieldVerified(
           {
             text: opts.question,
-            fieldHint: AI_PROMPT_FIELD_HINTS[dest],
+            fieldHint: AI_PROMPT_FIELD_HINTS.chatgpt,
             submit: true,
             signal: opts.signal,
           },
           deps.inputFieldDeps,
         );
-        if (!typedRes.ok) {
-          return {
-            ok: false,
-            destination: dest,
-            pathUsed: 'visual_verified_input',
-            verdict: 'FAILED',
-            url: usedUrl,
-            reason: typedRes.reason,
-            summary: typedRes.summary,
-          };
+        if (typedRes.ok) {
+          pathUsed = typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type';
+          verdict = typedRes.verdict;
+          handled = true;
         }
-        pathUsed = 'visual_verified_input';
-        verdict = typedRes.verdict;
+      } else {
+        const uiaOk = await deps.focusInputViaUia('ChatGPT');
+        const typed = await deps.typeQuestion(opts.question);
+        if (typed.ok) {
+          await deps.waitForStable(250);
+          await deps.sendEnter();
+          pathUsed = uiaOk ? 'uia_type' : 'type_fallback';
+          verdict = uiaOk ? 'VERIFIED' : 'UNVERIFIED';
+          handled = true;
+        }
+      }
+    }
+  }
+
+  if (!handled && dest !== 'other' && opts.preferWeb !== false) {
+    // Gemini NEVER reliably pre-fills `?q=`, and ChatGPT often drops/delays non-ASCII (Arabic) `?q=`.
+    // For Gemini and non-ASCII ChatGPT, open base URL, wait for input hydration, then type & verify!
+    const hasNonAscii = /[^\x00-\x7F]/.test(opts.question);
+    const mustTypeIntoWebBox = dest === 'gemini' || (dest === 'chatgpt' && hasNonAscii);
+
+    if (mustTypeIntoWebBox) {
+      const baseUrl = AI_BASE_URLS[dest];
+      const opened = await deps.openUrl(baseUrl);
+      if (opened.ok) {
+        usedUrl = baseUrl;
+        if (deps.inputFieldDeps?.locateViaVision && deps.inputFieldDeps?.captureScreen) {
+          const readiness = await waitForAiInputReady(
+            dest,
+            deps.inputFieldDeps,
+            deps.waitForStable,
+            opts.signal,
+          );
+          if (!readiness.ready) {
+            return {
+              ok: false,
+              destination: dest,
+              pathUsed: 'visual_verified_input',
+              verdict: 'FAILED',
+              url: usedUrl,
+              reason: readiness.reason,
+              summary: readiness.errorDetail || `تعذر تجهيز مربع الكتابة في ${dest}.`,
+            };
+          }
+        } else {
+          // Wait for SPA hydration (ChatGPT / Gemini auto-focus the prompt box once loaded)
+          await deps.waitForStable(3500);
+        }
+
+        if (deps.inputFieldDeps) {
+          const typedRes = await typeIntoFieldVerified(
+            {
+              text: opts.question,
+              fieldHint: AI_PROMPT_FIELD_HINTS[dest],
+              submit: true,
+              signal: opts.signal,
+            },
+            deps.inputFieldDeps,
+          );
+          if (!typedRes.ok) {
+            return {
+              ok: false,
+              destination: dest,
+              pathUsed: 'visual_verified_input',
+              verdict: 'FAILED',
+              url: usedUrl,
+              reason: typedRes.reason,
+              summary: typedRes.summary,
+            };
+          }
+          pathUsed = typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type';
+          verdict = typedRes.verdict;
+          handled = true;
+        } else {
+          // Fallback without inputFieldDeps: focus via UIA if available, paste via Unicode clipboard, and press Enter
+          const uiaOk = await deps.focusInputViaUia(dest);
+          const typed = await deps.typeQuestion(opts.question);
+          if (!typed.ok) {
+            return {
+              ok: false,
+              destination: dest,
+              pathUsed: 'type_fallback',
+              verdict: 'FAILED',
+              url: usedUrl,
+              reason: 'type_failed',
+              summary: `تعذر كتابة النص في ${dest}.`,
+            };
+          }
+          await deps.waitForStable(300);
+          await deps.sendEnter();
+          pathUsed = uiaOk ? 'uia_type' : 'type_fallback';
+          verdict = uiaOk ? 'VERIFIED' : 'UNVERIFIED';
+          handled = true;
+        }
       }
     } else {
       const qUrl = buildSafeQueryUrl(dest, opts.question);
@@ -322,12 +387,13 @@ export async function askInApp(
           }
           await deps.sendEnter();
           verdict = 'VERIFIED';
+          handled = true;
         }
       }
     }
   }
 
-  if (pathUsed !== 'url_query' && pathUsed !== 'visual_verified_input') {
+  if (!handled) {
     const desk = await deps.focusDesktopApp(opts.targetApp);
     if (!desk.ok) {
       return {

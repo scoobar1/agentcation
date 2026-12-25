@@ -707,11 +707,21 @@ export function createDevuseEngine(
             },
           };
 
+          const hasIdeAndTerminal =
+            /(?:vs\s*code|vscode|visual\s*studio|cursor|antigravity|فيجوال|كرسر|كيرسر)/i.test(input.text) &&
+            /(?:terminal|تيرمينال|ترمينال|تيرمنال)/i.test(input.text);
+          const hasCompoundSearch =
+            /(?:ابحث\s+عن|دور\s+على|search\s+for)/i.test(input.text) &&
+            /(?:افتح|شغل|open|go\s+to)/i.test(input.text);
+
           const prefersBrainDirectly =
             Boolean(adapters.model) &&
-            /(في\s+التطبيق\s+ده|في\s+البرنامج\s+ده|في\s+النافذ[ةه]\s+دي|في\s+نفس\s+التطبيق|هنا|ثلاث\s+نقرات|تلات\s+نقرات|تريبل\s+كليك|triple\s*click|بعدها|بعد\s+كدا|بعد\s+كده|ثم\s+|(?:اضغط|دوس|انقر|كليك)\s+(?:على|علي)|قائم[ةه]\s+ابد[أا]|start\s*menu|عيد\s+تشغيل|اعمل\s+ريستارت|restart.*emulator|اسحب|drag|يمين\s+و.*شمال|شمال\s+و.*يمين)/i.test(
-              input.text,
-            );
+            (preParsed.intent === 'ask_in_app' ||
+              hasIdeAndTerminal ||
+              hasCompoundSearch ||
+              /(في\s+التطبيق\s+ده|في\s+البرنامج\s+ده|في\s+النافذ[ةه]\s+دي|في\s+نفس\s+التطبيق|هنا|ثلاث\s+نقرات|تلات\s+نقرات|تريبل\s+كليك|triple\s*click|بعدها|بعد\s+كدا|بعد\s+كده|ثم\s+|(?:اضغط|دوس|انقر|كليك)\s+(?:على|علي)|قائم[ةه]\s+ابد[أا]|start\s*menu|عيد\s+تشغيل|اعمل\s+ريستارت|restart.*emulator|اسحب|drag|يمين\s+و.*شمال|شمال\s+و.*يمين)/i.test(
+                input.text,
+              ));
 
           const res = prefersBrainDirectly
             ? {
@@ -1404,10 +1414,14 @@ export function createDevuseEngine(
                       task.args.shortcut === 'ctrl+p'
                         ? task.args.shortcut
                         : undefined;
+                    let hasVisionConsent = settings?.visionConsentGranted === true;
+                    if (!hasVisionConsent && !shortcut && adapters.requestVisionConsent && !adapters.disableDescribeScreen) {
+                      hasVisionConsent = await adapters.requestVisionConsent().catch(() => false);
+                    }
                     const inputDeps = buildInputFieldDepsFromAdapters(
-                      settings?.visionConsentGranted ? adapters : { ...adapters, model: undefined, capture: undefined },
+                      hasVisionConsent ? adapters : { ...adapters, model: undefined, capture: undefined },
                       settings?.language ?? 'ar',
-                      adapters.clientVersion ?? '0.3.0',
+                      adapters.clientVersion ?? '0.3.1',
                     );
                     const sr = await searchInAppVerified(
                       {
@@ -1469,15 +1483,20 @@ export function createDevuseEngine(
                     const targetApp = String(task.args.targetApp ?? 'chatgpt');
                     const question = String(task.args.question ?? '');
                     const readReply = task.args.readReply === true;
+                    let hasVisionConsent = settings?.visionConsentGranted === true;
+                    if (!hasVisionConsent && adapters.requestVisionConsent && !adapters.disableDescribeScreen) {
+                      hasVisionConsent = await adapters.requestVisionConsent().catch(() => false);
+                    }
                     const canUseVision =
-                      settings?.visionConsentGranted === true && !adapters.disableDescribeScreen;
+                      hasVisionConsent && !adapters.disableDescribeScreen;
                     const inputDeps = buildInputFieldDepsFromAdapters(
                       canUseVision ? adapters : { ...adapters, model: undefined, capture: undefined },
                       settings?.language ?? 'ar',
-                      adapters.clientVersion ?? '0.3.0',
+                      adapters.clientVersion ?? '0.3.1',
                     );
+                    const explicitWeb = /(?:في\s+المتصفح|على\s+المتصفح|كروم|chrome|browser|web|موقع)/i.test(input.text);
                     const askRes = await askInApp(
-                      { targetApp, question, readReply, preferWeb: true, signal: controller.signal },
+                      { targetApp, question, readReply, preferWeb: explicitWeb ? true : undefined, signal: controller.signal },
                       {
                         ...realAskInAppDeps,
                         inputFieldDeps: inputDeps,
