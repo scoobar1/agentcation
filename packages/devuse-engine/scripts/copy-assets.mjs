@@ -7,7 +7,7 @@ const srcDir = path.resolve(__dirname, '../src');
 const distDir = path.resolve(__dirname, '../dist');
 
 fs.mkdirSync(distDir, { recursive: true });
-for (const asset of ['aliases.ar.json', 'web-services.json']) {
+for (const asset of ['aliases.ar.json', 'web-services.json', 'shortcuts.dataset.json']) {
   const from = path.join(srcDir, asset);
   const to = path.join(distDir, asset);
   if (fs.existsSync(from)) {

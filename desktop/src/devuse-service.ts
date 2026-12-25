@@ -4,8 +4,11 @@ import path from 'node:path'
 import { mouse, Point, straightTo } from '@computer-use/nut-js'
 import {
   createDevuseEngine,
+  killTrackedChildPids,
+  stopPsWorker,
   type DevuseEngine,
   type EngineEvent,
+  type TaskLifecycleState,
 } from '@devuse/engine'
 import { resolveServerUrl } from './config'
 import { launchChromeWithProfile, listChromeProfiles } from './devuse-chrome'
@@ -29,7 +32,18 @@ import {
 } from './devuse-settings'
 import { logger } from './logger'
 
-const COMMAND_WATCHDOG_MS = 120_000
+/**
+ * Adaptive Watchdog constants:
+ * - INACTIVITY_TIMEOUT_MS: kills a task only if it emits ZERO progress/heartbeat events for 90s.
+ * - WAITING_USER_TIMEOUT_MS: when WAITING for user confirmation/answer, allows up to 3 minutes.
+ * - MAX_TOTAL_TASK_MS: absolute upper ceiling (10 min) so long valid tasks (emulator cold boot,
+ *   multi-step workflows) are never prematurely killed while runaway tasks still terminate.
+ */
+const INACTIVITY_TIMEOUT_MS = 90_000
+const WAITING_USER_TIMEOUT_MS = 180_000
+const MAX_TOTAL_TASK_MS = 600_000
+const WATCHDOG_HEARTBEAT_INTERVAL_MS = 5_000
+const MAX_PROCESSED_COMMAND_IDS = 100
 
 export class DevuseHostService {
   private readonly dataDir: string
@@ -40,8 +54,12 @@ export class DevuseHostService {
   private readonly rateLimiter = new DevuseRateLimiter(12, 60_000)
   private readonly relayClient: DevuseRelayClient
   private readonly remoteCommandIds = new Set<string>()
+  private readonly processedCommandIds: string[] = []
   private activeCommandId: string | null = null
-  private watchdogTimer: ReturnType<typeof setTimeout> | null = null
+  private activeLifecycle: TaskLifecycleState = 'QUEUED'
+  private activeStartedAt = 0
+  private lastActivityAt = 0
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(private readonly getMainWindow: () => BrowserWindow | null) {
     this.dataDir = path.join(app.getPath('userData'), 'devuse')
@@ -371,6 +389,18 @@ export class DevuseHostService {
   }
 
   private emitToRenderer(ev: EngineEvent): void {
+    // Heartbeat / activity tracking for adaptive watchdog
+    if (this.activeCommandId === ev.id) {
+      this.lastActivityAt = Date.now()
+      if (ev.type === 'lifecycle') {
+        this.activeLifecycle = ev.state
+      } else if (ev.type === 'question' || ev.type === 'needs_confirmation') {
+        this.activeLifecycle = 'WAITING'
+      } else if (ev.type === 'step_started' || ev.type === 'step_progress' || ev.type === 'step_done') {
+        this.activeLifecycle = 'RUNNING'
+      }
+    }
+
     this.island.handleEngineEvent(ev)
     const win = this.getMainWindow()
     if (win && !win.isDestroyed()) {
@@ -386,25 +416,52 @@ export class DevuseHostService {
 
   private clearWatchdog(): void {
     if (this.watchdogTimer) {
-      clearTimeout(this.watchdogTimer)
+      clearInterval(this.watchdogTimer)
       this.watchdogTimer = null
     }
   }
 
   private armWatchdog(commandId: string): void {
     this.clearWatchdog()
-    this.watchdogTimer = setTimeout(() => {
-      if (this.activeCommandId !== commandId) return
-      logger.warn(`[devuse] watchdog timeout for command ${commandId}`)
-      this.engine.stop(commandId)
-      this.emitToRenderer({
-        type: 'result',
-        id: commandId,
-        ok: false,
-        summary: 'Command timed out and was stopped safely.',
-      })
-      this.activeCommandId = null
-    }, COMMAND_WATCHDOG_MS)
+    const now = Date.now()
+    this.activeStartedAt = now
+    this.lastActivityAt = now
+    this.activeLifecycle = 'RUNNING'
+
+    this.watchdogTimer = setInterval(() => {
+      if (this.activeCommandId !== commandId) {
+        this.clearWatchdog()
+        return
+      }
+      const cur = Date.now()
+      const idleMs = cur - this.lastActivityAt
+      const totalMs = cur - this.activeStartedAt
+      const idleLimit =
+        this.activeLifecycle === 'WAITING' || this.activeLifecycle === 'PAUSED'
+          ? WAITING_USER_TIMEOUT_MS
+          : INACTIVITY_TIMEOUT_MS
+
+      if (idleMs >= idleLimit || totalMs >= MAX_TOTAL_TASK_MS) {
+        const reason =
+          totalMs >= MAX_TOTAL_TASK_MS
+            ? `max_total_timeout (${MAX_TOTAL_TASK_MS}ms)`
+            : `inactivity_timeout (${idleLimit}ms in ${this.activeLifecycle})`
+        logger.warn(`[devuse] adaptive watchdog triggered for ${commandId}: ${reason}`)
+        this.clearWatchdog()
+        this.engine.stop(commandId)
+        killTrackedChildPids()
+        this.emitToRenderer({
+          type: 'result',
+          id: commandId,
+          ok: false,
+          summary:
+            this.activeLifecycle === 'WAITING'
+              ? 'انتهت مهلة انتظار رد المستخدم وتم إيقاف المهمة بأمان.'
+              : 'توقفت المهمة لعدم وجود نشاط لفترة طويلة وتم إنهاؤها بأمان.',
+        })
+        this.activeCommandId = null
+      }
+    }, WATCHDOG_HEARTBEAT_INTERVAL_MS)
   }
 
   submitCommandDirect(input: {
@@ -413,6 +470,10 @@ export class DevuseHostService {
     text: string
     isRemote?: boolean
   }): { accepted: boolean } {
+    if (this.processedCommandIds.includes(input.id)) {
+      logger.warn(`[devuse] ignored duplicate command id ${input.id}`)
+      return { accepted: false }
+    }
     if (!this.rateLimiter.tryConsume()) {
       throw new Error('Rate limit exceeded. Please wait a moment.')
     }
@@ -425,6 +486,11 @@ export class DevuseHostService {
       }
       this.emitToRenderer(busyEvent)
       return { accepted: false }
+    }
+
+    this.processedCommandIds.push(input.id)
+    if (this.processedCommandIds.length > MAX_PROCESSED_COMMAND_IDS) {
+      this.processedCommandIds.splice(0, this.processedCommandIds.length - MAX_PROCESSED_COMMAND_IDS)
     }
 
     // Minimize Agentication main window so the desktop is clear and target apps take foreground cleanly.
@@ -524,6 +590,8 @@ export class DevuseHostService {
   dispose(): void {
     this.relayClient.dispose()
     this.emergencyStop()
+    killTrackedChildPids()
+    stopPsWorker()
     this.island.destroy()
   }
 }

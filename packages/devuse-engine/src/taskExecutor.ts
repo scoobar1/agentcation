@@ -8,6 +8,14 @@
  */
 import type { AppEntry } from './appIndex';
 import type { LaunchOutcome, LaunchResult, LauncherDeps } from './appLauncher';
+import {
+  evaluateTaskTruth,
+  getRetryPolicyForTool,
+  type TaskTruthRecord,
+  type TruthStatus,
+} from './executionTruth';
+import type { StepSnapshot, VerificationVerdict } from './stepVerifier';
+import { emitStructuredLog } from './structuredLogger';
 import type { Task } from './taskPlanner';
 import { assertVisibleAndActive } from './visibilityGate';
 
@@ -42,6 +50,8 @@ export interface TaskRunResult {
   matchedKind?: string;
   matchedTarget?: string;
   outcome?: LaunchOutcome;
+  truth?: TaskTruthRecord;
+  truthStatus?: TruthStatus;
 }
 
 export interface AttemptOutcome {
@@ -57,6 +67,9 @@ export interface AttemptOutcome {
   matchedKind?: string;
   matchedTarget?: string;
   outcome?: LaunchOutcome;
+  verdict?: VerificationVerdict | 'FAILED' | 'UNVERIFIED' | 'NEEDS_USER';
+  beforeSnapshot?: StepSnapshot;
+  afterSnapshot?: StepSnapshot;
 }
 
 export type TaskAttemptRunner = (
@@ -85,8 +98,8 @@ export function killTrackedChildPids(): number {
 }
 
 /**
- * Execute a single Task with up to `maxAttempts` (default 2), guaranteeing
- * that Attempt 2 excludes the strategy used in Attempt 1.
+ * Execute a single Task with tool-specific retry & idempotency policy,
+ * exponential backoff, unified truth evaluation, and structured logging.
  */
 export async function executeTaskWithRetry(
   task: Task,
@@ -97,12 +110,18 @@ export async function executeTaskWithRetry(
     signal?: AbortSignal;
     onEvent?: (ev: StepEvent) => void;
     now?: () => number;
+    correlationId?: string;
+    commandId?: string;
+    expectedOutcome?: string;
   },
 ): Promise<TaskRunResult> {
   await assertVisibleAndActive(task.label);
   const now = options.now ?? (() => Date.now());
   const t0 = now();
-  const maxAttempts = Math.min(2, Math.max(1, task.maxAttempts || 2));
+  const policy = getRetryPolicyForTool(String(task.tool));
+  const requestedAttempts = Math.min(3, Math.max(1, task.maxAttempts || policy.maxAttempts));
+  // Iron rule: non-idempotent tools NEVER blind-retry
+  const maxAttempts = policy.idempotent ? Math.min(requestedAttempts, policy.maxAttempts) : 1;
   const excludeStrategies: string[] = [];
   let lastOutcome: AttemptOutcome = {
     ok: false,
@@ -111,6 +130,9 @@ export async function executeTaskWithRetry(
     reason: 'unknown',
   };
   let attempts = 0;
+
+  const logTaskId = options.commandId ?? task.id;
+  const corrId = options.correlationId ?? `corr_${task.id}`;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     if (options.signal?.aborted) {
@@ -137,10 +159,49 @@ export async function executeTaskWithRetry(
         elapsedMs,
         reason: 'aborted',
         detail: 'Cancelled by emergency stop.',
+        truthStatus: 'FAILED',
       };
     }
 
+    if (attempt > 1 && policy.baseBackoffMs > 0) {
+      const delayMs = policy.exponential
+        ? policy.baseBackoffMs * Math.pow(2, attempt - 2)
+        : policy.baseBackoffMs;
+      emitStructuredLog({
+        event: 'RETRY_STARTED',
+        taskId: logTaskId,
+        correlationId: corrId,
+        stepId: task.id,
+        toolName: String(task.tool),
+        status: `attempt_${attempt}`,
+        duration: delayMs,
+        meta: { attempt, maxAttempts, excludeStrategies },
+      });
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, delayMs);
+        options.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+      if (options.signal?.aborted) {
+        continue;
+      }
+    }
+
     attempts = attempt;
+    emitStructuredLog({
+      event: attempt === 1 ? 'STEP_STARTED' : 'TOOL_CALLED',
+      taskId: logTaskId,
+      correlationId: corrId,
+      stepId: task.id,
+      toolName: String(task.tool),
+      status: `attempt_${attempt}`,
+    });
     options.onEvent?.({
       type: attempt === 1 ? 'step_started' : 'step_progress',
       taskId: task.id,
@@ -171,8 +232,46 @@ export async function executeTaskWithRetry(
 
     if (lastOutcome.pid) trackSpawnedPid(lastOutcome.pid);
 
-    if (lastOutcome.ok) {
-      const elapsedMs = now() - t0;
+    const elapsedSoFar = now() - t0;
+    const truth = evaluateTaskTruth({
+      taskId: task.id,
+      tool: String(task.tool),
+      args: task.args,
+      expectedOutcome: options.expectedOutcome,
+      before: lastOutcome.beforeSnapshot,
+      after: lastOutcome.afterSnapshot,
+      rawOk: lastOutcome.ok,
+      rawReady: lastOutcome.outcome?.ready,
+      rawVerdict: lastOutcome.verdict,
+      actualOutcome: lastOutcome.detail || lastOutcome.strategyUsed,
+      failureReason: lastOutcome.reason,
+      attempts,
+      durationMs: elapsedSoFar,
+    });
+
+    emitStructuredLog({
+      event: 'VERIFICATION_COMPLETED',
+      level: 'debug',
+      taskId: logTaskId,
+      correlationId: corrId,
+      stepId: task.id,
+      toolName: String(task.tool),
+      status: truth.executionStatus,
+      duration: elapsedSoFar,
+      meta: { evidence: truth.verificationEvidence },
+    });
+
+    // Accept success when tool succeeded AND truth is VERIFIED or UNVERIFIED (never FAILED)
+    if (lastOutcome.ok && truth.executionStatus !== 'FAILED') {
+      emitStructuredLog({
+        event: 'TOOL_COMPLETED',
+        taskId: logTaskId,
+        correlationId: corrId,
+        stepId: task.id,
+        toolName: String(task.tool),
+        status: truth.executionStatus,
+        duration: elapsedSoFar,
+      });
       options.onEvent?.({
         type: 'step_done',
         taskId: task.id,
@@ -183,7 +282,7 @@ export async function executeTaskWithRetry(
         maxAttempts,
         strategy: lastOutcome.strategyUsed,
         source: lastOutcome.route,
-        elapsedMs,
+        elapsedMs: elapsedSoFar,
         ok: true,
       });
       return {
@@ -192,17 +291,30 @@ export async function executeTaskWithRetry(
         attempts,
         strategyUsed: lastOutcome.strategyUsed,
         route: lastOutcome.route,
-        elapsedMs,
+        elapsedMs: elapsedSoFar,
         output: lastOutcome.output,
+        detail: lastOutcome.detail,
         matchedApp: lastOutcome.matchedApp,
         matchedKind: lastOutcome.matchedKind,
         matchedTarget: lastOutcome.matchedTarget,
         outcome: lastOutcome.outcome,
+        truth,
+        truthStatus: truth.executionStatus,
       };
     }
 
-    // Do not retry UAC/elevation or ambiguity
-    if (lastOutcome.reason === 'elevation' || lastOutcome.reason === 'ambiguous') {
+    // Verification failed even though rawOk was true -> convert into a retryable failure
+    if (lastOutcome.ok && truth.executionStatus === 'FAILED') {
+      lastOutcome = {
+        ...lastOutcome,
+        ok: false,
+        reason: truth.failureReason ?? 'verification_failed',
+        detail: truth.actualOutcome,
+      };
+    }
+
+    // Do not retry non-retryable reasons (UAC/elevation, ambiguity, auth, confirmation declined, etc.)
+    if (lastOutcome.reason && policy.nonRetryableReasons.includes(lastOutcome.reason)) {
       break;
     }
     if (lastOutcome.strategyUsed && lastOutcome.strategyUsed !== 'none') {
@@ -211,6 +323,34 @@ export async function executeTaskWithRetry(
   }
 
   const elapsedMs = now() - t0;
+  const finalTruth = evaluateTaskTruth({
+    taskId: task.id,
+    tool: String(task.tool),
+    args: task.args,
+    expectedOutcome: options.expectedOutcome,
+    before: lastOutcome.beforeSnapshot,
+    after: lastOutcome.afterSnapshot,
+    rawOk: false,
+    rawReady: false,
+    rawVerdict: lastOutcome.verdict,
+    actualOutcome: lastOutcome.detail || lastOutcome.reason || 'failed',
+    failureReason: lastOutcome.reason,
+    attempts,
+    durationMs: elapsedMs,
+  });
+
+  emitStructuredLog({
+    event: 'TOOL_FAILED',
+    taskId: logTaskId,
+    correlationId: corrId,
+    stepId: task.id,
+    toolName: String(task.tool),
+    status: finalTruth.executionStatus,
+    duration: elapsedMs,
+    errorCode: lastOutcome.reason ?? 'execution_failed',
+    errorMessage: lastOutcome.detail ?? lastOutcome.reason ?? 'step failed',
+  });
+
   options.onEvent?.({
     type: 'step_failed',
     taskId: task.id,
@@ -239,6 +379,8 @@ export async function executeTaskWithRetry(
     matchedKind: lastOutcome.matchedKind,
     matchedTarget: lastOutcome.matchedTarget,
     outcome: lastOutcome.outcome,
+    truth: finalTruth,
+    truthStatus: finalTruth.executionStatus,
   };
 }
 
@@ -252,6 +394,9 @@ export async function executeTaskPlan(
   options: {
     signal?: AbortSignal;
     onEvent?: (ev: StepEvent) => void;
+    correlationId?: string;
+    commandId?: string;
+    expectations?: Record<string, string | undefined>;
   } = {},
 ): Promise<TaskRunResult[]> {
   const results = new Map<string, TaskRunResult>();
@@ -296,6 +441,9 @@ export async function executeTaskPlan(
           totalSteps: tasks.length,
           signal: options.signal,
           onEvent: options.onEvent,
+          correlationId: options.correlationId,
+          commandId: options.commandId,
+          expectedOutcome: options.expectations?.[t.id],
         });
       }),
     );
@@ -316,6 +464,8 @@ export async function executeTaskPlan(
         route: 'none',
         elapsedMs: 0,
         reason: 'aborted',
+        detail: 'Cancelled by user.',
+        truthStatus: 'FAILED',
       },
   );
 }

@@ -535,3 +535,37 @@ test('v0.2 Observe-Think-Act next_step endpoint validates act/done decisions wit
   assert.equal((res.body.decision as { status?: string })?.status, 'act')
   assert.equal(JSON.stringify(logs).includes('/9j/4AAQ'), false)
 })
+
+test('Phase 6: parseModelJsonSafe handles markdown-fenced JSON and logs invalid JSON without leaking content', async () => {
+  resetBrainStateForTest()
+  let calls = 0
+  const { deps, warnings } = makeDeps({
+    callProvider: async () => {
+      calls += 1
+      if (calls === 1) {
+        return {
+          rawText: 'NOT_VALID_JSON_SECRET_SENTINEL_999',
+          promptTokens: 30,
+          completionTokens: 10,
+        }
+      }
+      return {
+        rawText: '```json\n{"tasks":[{"id":"t1","tool":"open_app","args":{"query":"notepad"}}]}\n```',
+        promptTokens: 40,
+        completionTokens: 20,
+      }
+    },
+  })
+
+  const res = await handleBrainPlan(
+    { userId: 'u-json', rawBody: { taskType: 'plan', text: 'open notepad', clientVersion: '0.2.0' } },
+    deps,
+    new SlidingWindowLimiter(20, 60_000),
+  )
+
+  assert.equal(res.status, 200)
+  assert.equal(res.body.ok, true)
+  assert.equal(calls, 2)
+  assert.equal(warnings.some((w) => w.includes('model_json_invalid')), true)
+  assert.equal(JSON.stringify(warnings).includes('SECRET_SENTINEL_999'), false)
+})

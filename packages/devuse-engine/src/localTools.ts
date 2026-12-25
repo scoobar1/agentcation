@@ -44,48 +44,64 @@ const SENSITIVE_NAME_PATTERNS: RegExp[] = [
   /auth[-_]?token/i,
 ];
 
-const BLOCKED_COMMAND_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
-  { pattern: /\bremove-item\b/i, reason: 'File deletion is blocked.' },
-  { pattern: /(^|[\s;|&])rm(\s|$)/i, reason: 'File deletion (rm) is blocked.' },
-  {
-    pattern: /(^|[\s;|&])(del|erase|rmdir|rd)(\s|$)/i,
-    reason: 'File/directory deletion is blocked.',
-  },
+export const HARD_BLOCKED_COMMAND_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /\bformat-[a-z]+/i, reason: 'Formatting commands are blocked.' },
   { pattern: /(^|[\s;|&])format(\s|$)/i, reason: 'Format command is blocked.' },
   { pattern: /\bdiskpart\b/i, reason: 'diskpart is blocked.' },
   { pattern: /\bbcdedit\b/i, reason: 'bcdedit is blocked.' },
-  {
-    pattern: /\breg(\.exe)?\s+(add|delete|import|unload)\b/i,
-    reason: 'Registry modifications are blocked.',
-  },
   {
     pattern: /\bset-executionpolicy\b/i,
     reason: 'Changing PowerShell execution policy is blocked.',
   },
   { pattern: /-verb\s+runas\b/i, reason: 'Elevated (RunAs) execution is blocked.' },
   {
-    pattern: /\b(invoke-expression|iex)\b/i,
-    reason: 'Dynamic expression execution (iex) is blocked.',
-  },
-  {
-    pattern: /(invoke-webrequest|iwr|curl|wget).*\|\s*(iex|sh|bash|powershell)/i,
-    reason: 'Piping remote downloads into a shell is blocked.',
-  },
-  {
-    pattern: /\b(shutdown|restart-computer|stop-computer)\b/i,
-    reason: 'System power commands are blocked.',
-  },
-  {
     pattern: /\bnet\s+(user|localgroup)\b/i,
     reason: 'Account/group changes are blocked.',
   },
-  { pattern: /\b(icacls|takeown)\b/i, reason: 'Permission changes are blocked.' },
-  { pattern: /\bschtasks\b/i, reason: 'Scheduled task changes are blocked.' },
   {
     pattern: /\.env(\b|\.)/i,
     reason: 'Accessing .env files is blocked.',
   },
+];
+
+export const DESTRUCTIVE_CONFIRMABLE_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
+  { pattern: /\bremove-item\b/i, reason: 'File deletion is blocked.' },
+  { pattern: /(^|[\s;|&])rm(\s|$)/i, reason: 'File deletion (rm) is blocked.' },
+  {
+    pattern: /(^|[\s;|&])(del|erase|rmdir|rd)(\s|$)/i,
+    reason: 'File/directory deletion is blocked.',
+  },
+  {
+    pattern: /\bgit\s+push\b.*(--force\b|-f\b|--force-with-lease\b)/i,
+    reason: 'git force push requires explicit approval.',
+  },
+  {
+    pattern: /\bgit\s+reset\s+--hard\b/i,
+    reason: 'git reset --hard requires explicit approval.',
+  },
+  {
+    pattern: /\breg(\.exe)?\s+(add|delete|import|unload)\b/i,
+    reason: 'Registry modifications are blocked.',
+  },
+  {
+    pattern: /\b(invoke-expression|iex)\b/i,
+    reason: 'Dynamic expression execution (iex) is blocked.',
+  },
+  {
+    pattern: /(invoke-webrequest|iwr|curl|wget).*\|\s*(iex|sh|bash|powershell|pwsh)/i,
+    reason: 'Piping remote downloads into a shell is blocked.',
+  },
+  {
+    pattern: /\b(shutdown|restart-computer|stop-computer|reboot)\b/i,
+    reason: 'System power commands are blocked.',
+  },
+  { pattern: /\b(icacls|takeown)\b/i, reason: 'Permission changes are blocked.' },
+  { pattern: /\bschtasks\b/i, reason: 'Scheduled task changes are blocked.' },
+];
+
+const BLOCKED_COMMAND_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
+  ...HARD_BLOCKED_COMMAND_PATTERNS,
+  ...DESTRUCTIVE_CONFIRMABLE_PATTERNS,
 ];
 
 const ALLOWED_SCRIPT_RUNNERS = [

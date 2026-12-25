@@ -47,14 +47,111 @@ const ALLOWED_KEY_MAP: Record<string, string> = {
   down: 'Down',
   left: 'Left',
   right: 'Right',
-  // Function keys (Word/Excel/Editor)
+  // Function keys (Word/Excel/Editor/Android Studio)
+  f1: 'F1',
   f2: 'F2',
+  f3: 'F3',
   f4: 'F4',
   f5: 'F5',
+  f6: 'F6',
   f7: 'F7',
+  f8: 'F8',
+  f9: 'F9',
+  f10: 'F10',
   f11: 'F11',
   f12: 'F12',
+  'shift+f5': 'Shift+F5',
+  'shift+f9': 'Shift+F9',
+  'shift+f10': 'Shift+F10',
+  'ctrl+f2': 'Ctrl+F2',
+  'ctrl+f9': 'Ctrl+F9',
   'alt+f12': 'Alt+F12',
+  'shift+delete': 'Shift+Delete',
+  'shift+home': 'Shift+Home',
+  'shift+end': 'Shift+End',
+  'ctrl+backspace': 'Ctrl+Backspace',
+  'ctrl+delete': 'Ctrl+Delete',
+  'ctrl+shift+delete': 'Ctrl+Shift+Delete',
+  'ctrl+shift+esc': 'Ctrl+Shift+Esc',
+  // Browser / Tabs / Zoom / DevTools
+  'ctrl+0': 'Ctrl+0',
+  'ctrl+1': 'Ctrl+1',
+  'ctrl+2': 'Ctrl+2',
+  'ctrl+3': 'Ctrl+3',
+  'ctrl+4': 'Ctrl+4',
+  'ctrl+5': 'Ctrl+5',
+  'ctrl+6': 'Ctrl+6',
+  'ctrl+7': 'Ctrl+7',
+  'ctrl+8': 'Ctrl+8',
+  'ctrl+9': 'Ctrl+9',
+  'ctrl+=': 'Ctrl+=',
+  'ctrl+-': 'Ctrl+-',
+  'ctrl+,': 'Ctrl+,',
+  'ctrl+.': 'Ctrl+.',
+  'ctrl+;': 'Ctrl+;',
+  'ctrl+shift+;': 'Ctrl+Shift+;',
+  'ctrl+\\': 'Ctrl+\\',
+  'ctrl+[': 'Ctrl+[',
+  'ctrl+]': 'Ctrl+]',
+  'ctrl+m': 'Ctrl+M',
+  'ctrl+shift+a': 'Ctrl+Shift+A',
+  'ctrl+shift+b': 'Ctrl+Shift+B',
+  'ctrl+shift+c': 'Ctrl+Shift+C',
+  'ctrl+shift+d': 'Ctrl+Shift+D',
+  'ctrl+shift+h': 'Ctrl+Shift+H',
+  'ctrl+shift+j': 'Ctrl+Shift+J',
+  'ctrl+shift+m': 'Ctrl+Shift+M',
+  'ctrl+shift+o': 'Ctrl+Shift+O',
+  'ctrl+shift+r': 'Ctrl+Shift+R',
+  'ctrl+shift+t': 'Ctrl+Shift+T',
+  'ctrl+shift+w': 'Ctrl+Shift+W',
+  'ctrl+alt+1': 'Ctrl+Alt+1',
+  'ctrl+alt+2': 'Ctrl+Alt+2',
+  'ctrl+alt+b': 'Ctrl+Alt+B',
+  'ctrl+alt+k': 'Ctrl+Alt+K',
+  'ctrl+alt+l': 'Ctrl+Alt+L',
+  'ctrl+alt+o': 'Ctrl+Alt+O',
+  'ctrl+alt+s': 'Ctrl+Alt+S',
+  'alt+1': 'Alt+1',
+  'alt+2': 'Alt+2',
+  'alt+left': 'Alt+Left',
+  'alt+right': 'Alt+Right',
+  'shift+alt+a': 'Shift+Alt+A',
+  'shift+alt+up': 'Shift+Alt+Up',
+  'shift+alt+down': 'Shift+Alt+Down',
+  'ctrl+pageup': 'Ctrl+PageUp',
+  'ctrl+pagedown': 'Ctrl+PageDown',
+  // Figma single-key & Shift tools
+  c: 'C',
+  f: 'F',
+  l: 'L',
+  o: 'O',
+  p: 'P',
+  r: 'R',
+  s: 'S',
+  t: 'T',
+  v: 'V',
+  z: 'Z',
+  'shift+0': 'Shift+0',
+  'shift+1': 'Shift+1',
+  'shift+2': 'Shift+2',
+  'shift+a': 'Shift+A',
+  'shift+l': 'Shift+L',
+  // Windows extra shortcuts
+  'win+.': 'Win+.',
+  'win+e': 'Win+E',
+  'win+i': 'Win+I',
+  'win+l': 'Win+L',
+  'win+p': 'Win+P',
+  'win+r': 'Win+R',
+  'win+v': 'Win+V',
+  'win+tab': 'Win+Tab',
+  'win+shift+s': 'Win+Shift+S',
+  'win+shift+left': 'Win+Shift+Left',
+  'win+shift+right': 'Win+Shift+Right',
+  'win+ctrl+d': 'Win+Ctrl+D',
+  'win+ctrl+left': 'Win+Ctrl+Left',
+  'win+ctrl+right': 'Win+Ctrl+Right',
   // Standard clipboard / file / undo-redo / find-replace
   'ctrl+a': 'Ctrl+A',
   'ctrl+c': 'Ctrl+C',
@@ -193,12 +290,28 @@ async function sendNutKeys(canonicalKey: string): Promise<void> {
     Down: Key.Down,
     Left: Key.Left,
     Right: Key.Right,
+    F1: Key.F1,
     F2: Key.F2,
+    F3: Key.F3,
     F4: Key.F4,
     F5: Key.F5,
+    F6: Key.F6,
     F7: Key.F7,
+    F8: Key.F8,
+    F9: Key.F9,
+    F10: Key.F10,
     F11: Key.F11,
     F12: Key.F12,
+    '0': Key.Num0,
+    '1': Key.Num1,
+    '2': Key.Num2,
+    '3': Key.Num3,
+    '4': Key.Num4,
+    '5': Key.Num5,
+    '6': Key.Num6,
+    '7': Key.Num7,
+    '8': Key.Num8,
+    '9': Key.Num9,
     A: Key.A,
     B: Key.B,
     C: Key.C,
@@ -211,9 +324,11 @@ async function sendNutKeys(canonicalKey: string): Promise<void> {
     J: Key.J,
     K: Key.K,
     L: Key.L,
+    M: Key.M,
     N: Key.N,
     O: Key.O,
     P: Key.P,
+    Q: Key.Q,
     R: Key.R,
     S: Key.S,
     T: Key.T,
@@ -224,7 +339,14 @@ async function sendNutKeys(canonicalKey: string): Promise<void> {
     Y: Key.Y,
     Z: Key.Z,
     '/': Key.Slash,
+    '\\': Key.Backslash,
     '=': Key.Equal,
+    '-': Key.Minus,
+    ',': Key.Comma,
+    '.': Key.Period,
+    ';': Key.Semicolon,
+    '[': Key.LeftBracket,
+    ']': Key.RightBracket,
     '`': Key.Grave,
   };
 
@@ -349,4 +471,47 @@ export async function pressKeys(rawKeys: string, deps: TypingDeps = realTypingDe
     await deps.pressKeys(canonical);
   });
   return { ok: true, summary: `تم ضغط ${canonical}.` };
+}
+
+/**
+ * Press a single key or a multi-step chord sequence (e.g. ["Ctrl+K", "S"]).
+ * Enforces the allowlist on EVERY step and explicitly blocks Emergency Stop (Ctrl+Shift+X).
+ */
+export async function pressKeySequence(
+  rawSequence: string[],
+  deps: TypingDeps = realTypingDeps,
+): Promise<TypingResult> {
+  if (!Array.isArray(rawSequence) || rawSequence.length === 0) {
+    return { ok: false, reason: 'empty_text', summary: 'لا توجد مفاتيح للضغط عليها.' };
+  }
+  const canonicalSteps: string[] = [];
+  for (const step of rawSequence) {
+    if (step.trim().toLowerCase().replace(/\s+/g, '') === 'ctrl+shift+x') {
+      return {
+        ok: false,
+        reason: 'disallowed_key',
+        summary: 'الاختصار Ctrl+Shift+X محجوز لإيقاف الطوارئ.',
+      };
+    }
+    const c = normalizeAllowedKey(step);
+    if (!c) {
+      return {
+        ok: false,
+        reason: 'disallowed_key',
+        summary: `الاختصار "${step}" غير مسموح به.`,
+      };
+    }
+    canonicalSteps.push(c);
+  }
+  for (let i = 0; i < canonicalSteps.length; i += 1) {
+    const res = await pressKeys(canonicalSteps[i]!, deps);
+    if (!res.ok) return res;
+    if (i < canonicalSteps.length - 1) {
+      await deps.sleep(120);
+    }
+  }
+  return {
+    ok: true,
+    summary: `تم تنفيذ الاختصار ${canonicalSteps.join(' ثم ')}.`,
+  };
 }

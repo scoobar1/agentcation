@@ -473,8 +473,8 @@ Allowed tools:
 - open_cursor: args { "project": string } (open a coding project by name in Cursor / code editor)
 - launch_emulator: args { "avd"?: string }
 - run_project_script: args { "project": string, "script": string }
-- ask_in_app: args { "targetApp": string, "question": string }
-- type_text: args { "text": string }
+- ask_in_app: args { "targetApp": string, "question": string, "readReply"?: boolean } (supports chatgpt, claude, gemini, or any app with a text input; automatically waits for load, locates & clicks input box, verifies typing, submits, and reads reply if readReply=true)
+- type_text: args { "text": string, "field"?: string, "submit"?: boolean, "clearFirst"?: boolean } (automatically locates & focuses the target input field via UIA/Vision if needed, types Arabic/English, verifies text actually appeared, and optionally submits with Enter/Send button)
 - press_keys: args { "keys": string[] } (supports Editor/Cursor/VS Code, Word, Excel, and Windows shortcuts: Ctrl+S save, Ctrl+Shift+S save as, Ctrl+Z undo, Ctrl+Y redo, Ctrl+C/V/X/A, Ctrl+F find, Ctrl+H replace, Ctrl+P quick open, Ctrl+Shift+P command palette, Ctrl+Shift+F search in files, Ctrl+B bold/toggle sidebar, Ctrl+I italic, Ctrl+U underline, Ctrl+J toggle terminal, Ctrl+\` terminal, Ctrl+/ toggle comment, Ctrl+D select next occurrence, Ctrl+Shift+L select all occurrences, Alt+Shift+F format document, F2 rename/edit cell, F5 run/refresh, F12 go to definition/save as, Alt+= Excel AutoSum, Ctrl+Space select column, Shift+Space select row, Win+Left/Right/Up/Down snap window)
 - describe_screen: args { "target": "screen" | "active_window" }
 - click_on_screen: args { "target": string, "clickType"?: "single" | "double" | "triple" | "right" | "long" } (default "single"; use "double" when asked or opening a file/folder/desktop icon, "right" for context menu, "long" for press-and-hold)
@@ -488,7 +488,7 @@ Allowed tools:
 Always include a concise "expect" string on each task declaring its expected observable result before execution.
 - scroll: args { "direction": "up" | "down", "amount"?: number } (scroll the active window vertically, default amount 5)
 - wait_for_window: args { "app": string, "timeoutMs"?: number } (actively wait until an app window like "Code", "Cursor", "Chrome", "Figma" is visible & focused — prefer this over fixed wait after open_app!)
-- in_app_search: args { "query": string, "shortcut"?: "ctrl+p" | "ctrl+k" | "ctrl+f" } (open the app's built-in quick search/command bar, type the query, and press Enter — ideal for finding files in VS Code/Cursor with ctrl+p or projects in Figma with ctrl+k)
+- in_app_search: args { "query": string, "shortcut"?: "ctrl+p" | "ctrl+k" | "ctrl+f", "preferVisualIcon"?: boolean } (automatically locates the app's magnifying-glass search icon or search bar visually/via UIA, clicks it, types with verification, and submits — or uses ctrl+p/ctrl+k/ctrl+f in code editors)
 - maximize_window: args { "app"?: string } (maximize the active or specified window to full screen so all UI elements, buttons, and projects are large and clearly readable — use this right after opening Chrome/Figma/VS Code/Cursor when doing follow-up actions, UNLESS the user asked to arrange windows side-by-side)
 - arrange_windows: args { "apps"?: string[] } (arrange 2 to 4 open app windows cleanly side-by-side / grid on the desktop; omit apps to tile currently open windows)
 - wait: args { "ms": number } (wait 300..10000 ms for a web page to finish rendering)
@@ -515,6 +515,10 @@ Colloquial & typo examples:
 - "اعمل ثلاث نقرات على السطر الاول" -> {"tasks":[{"id":"t1","tool":"click_on_screen","args":{"target":"السطر الاول","clickType":"triple"}}]}
 - "افتح الترمينال في التطبيق ده" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Ctrl","J"]}}]}
 - "افتح شات جي بي تي واساله عن افضل فريمورك للويب" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"chatgpt","question":"افضل فريمورك للويب"}}]}
+- "افتح جيميناي واساله عن خطة تعلم بايثون وقولي رد ايه" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"gemini","question":"خطة تعلم بايثون","readReply":true}}]}
+- "افتح كلود واساله عن الفرق بين REST و GraphQL" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"claude","question":"الفرق بين REST و GraphQL"}}]}
+- "ابحث في التطبيق ده عن احمد" -> {"tasks":[{"id":"t1","tool":"in_app_search","args":{"query":"احمد","preferVisualIcon":true}}]}
+- "اكتب hello في خانة البحث واضغط انتر" -> {"tasks":[{"id":"t1","tool":"type_text","args":{"text":"hello","field":"البحث","submit":true}}]}
 - "افتح كرسر وبعدها اقرا الشاشه هتلاقي مشروع اسمه football app اضغط عليه بالماوس" -> {"tasks":[{"id":"t1","tool":"open_app","args":{"query":"cursor"}},{"id":"t2","tool":"click_on_screen","args":{"target":"football app"}}]}
 - "افتح كرسر وبعدها شغل عليه مشروع football app" -> {"tasks":[{"id":"t1","tool":"open_app","args":{"query":"cursor"}},{"id":"t2","tool":"click_on_screen","args":{"target":"football app"}}]}
 - "افتح كرسر وكروم ونظمهم جمب بعض" -> {"tasks":[{"id":"t1","tool":"open_app","args":{"query":"cursor"}},{"id":"t2","tool":"open_app","args":{"query":"chrome"}},{"id":"t3","tool":"arrange_windows","args":{"apps":["cursor","chrome"]}}]}
@@ -558,6 +562,46 @@ function estimateCostUsd(promptTokens: number, completionTokens: number): number
 
 function currentUtcDay(nowMs: number): string {
   return new Date(nowMs).toISOString().slice(0, 10)
+}
+
+/**
+ * Strip optional markdown code fences (```json ... ```) and parse JSON safely
+ * without ever exposing raw model text in error messages (content-blind).
+ */
+export function parseModelJsonSafe(
+  rawText: string,
+): { ok: true; value: unknown } | { ok: false; errorCode: 'empty_response' | 'json_parse_failed' } {
+  const trimmed = (rawText || '').trim()
+  if (!trimmed) return { ok: false, errorCode: 'empty_response' }
+
+  const fenceMatch = /^```(?:json)?\s*\r?\n?([\s\S]*?)\r?\n?```$/i.exec(trimmed)
+  const candidate = fenceMatch ? fenceMatch[1]!.trim() : trimmed
+
+  try {
+    return { ok: true, value: JSON.parse(candidate) as unknown }
+  } catch {
+    // Fallback: extract outermost JSON object if the model added brief surrounding prose
+    const firstBrace = candidate.indexOf('{')
+    const lastBrace = candidate.lastIndexOf('}')
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        return { ok: true, value: JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as unknown }
+      } catch {
+        return { ok: false, errorCode: 'json_parse_failed' }
+      }
+    }
+    return { ok: false, errorCode: 'json_parse_failed' }
+  }
+}
+
+function classifyProviderError(err: unknown): string {
+  if (!(err instanceof Error)) return 'unknown_provider_error'
+  if (err.name === 'TimeoutError' || /timeout|aborted/i.test(err.message)) {
+    return 'provider_timeout'
+  }
+  const httpMatch = /Provider HTTP (\d{3})/.exec(err.message)
+  if (httpMatch) return `provider_http_${httpMatch[1]}`
+  return 'provider_network_error'
 }
 
 export async function defaultCallProvider(
@@ -849,7 +893,18 @@ Be concise, helpful, and direct.`,
           })
           return { status: 200, body: { ok: true, summary: out.rawText.trim() } }
         }
-      } catch {
+        deps.logWarning(
+          JSON.stringify({ event: 'model_empty_output', taskType: 'describe', model: vModel }),
+        )
+      } catch (err) {
+        deps.logWarning(
+          JSON.stringify({
+            event: 'model_attempt_failed',
+            taskType: 'describe',
+            model: vModel,
+            errorCode: classifyProviderError(err),
+          }),
+        )
         continue
       }
     }
@@ -895,8 +950,19 @@ Be concise, helpful, and direct.`,
           noRetention: true,
         })
         dailySpendUsd += estimateCostUsd(out.promptTokens, out.completionTokens)
-        const parsedJson = JSON.parse(out.rawText) as unknown
-        const validated = BrainLocateResponseSchema.safeParse(parsedJson)
+        const parsed = parseModelJsonSafe(out.rawText)
+        if (!parsed.ok) {
+          deps.logWarning(
+            JSON.stringify({
+              event: 'model_json_invalid',
+              taskType: 'locate',
+              model: vModel,
+              errorCode: parsed.errorCode,
+            }),
+          )
+          continue
+        }
+        const validated = BrainLocateResponseSchema.safeParse(parsed.value)
         if (validated.success) {
           deps.logMetadata({
             userId: params.userId,
@@ -909,7 +975,23 @@ Be concise, helpful, and direct.`,
           })
           return { status: 200, body: { ok: true, target: validated.data } }
         }
-      } catch {
+        deps.logWarning(
+          JSON.stringify({
+            event: 'model_schema_invalid',
+            taskType: 'locate',
+            model: vModel,
+            issueCount: validated.error.issues.length,
+          }),
+        )
+      } catch (err) {
+        deps.logWarning(
+          JSON.stringify({
+            event: 'model_attempt_failed',
+            taskType: 'locate',
+            model: vModel,
+            errorCode: classifyProviderError(err),
+          }),
+        )
         continue
       }
     }
@@ -949,8 +1031,19 @@ Be concise, helpful, and direct.`,
           noRetention: true,
         })
         dailySpendUsd += estimateCostUsd(out.promptTokens, out.completionTokens)
-        const parsedJson = JSON.parse(out.rawText) as unknown
-        const validated = BrainRecoverResponseSchema.safeParse(parsedJson)
+        const parsed = parseModelJsonSafe(out.rawText)
+        if (!parsed.ok) {
+          deps.logWarning(
+            JSON.stringify({
+              event: 'model_json_invalid',
+              taskType: 'recover',
+              model: vModel,
+              errorCode: parsed.errorCode,
+            }),
+          )
+          continue
+        }
+        const validated = BrainRecoverResponseSchema.safeParse(parsed.value)
         if (validated.success) {
           deps.logMetadata({
             userId: params.userId,
@@ -963,7 +1056,23 @@ Be concise, helpful, and direct.`,
           })
           return { status: 200, body: { ok: true, recovery: validated.data } }
         }
-      } catch {
+        deps.logWarning(
+          JSON.stringify({
+            event: 'model_schema_invalid',
+            taskType: 'recover',
+            model: vModel,
+            issueCount: validated.error.issues.length,
+          }),
+        )
+      } catch (err) {
+        deps.logWarning(
+          JSON.stringify({
+            event: 'model_attempt_failed',
+            taskType: 'recover',
+            model: vModel,
+            errorCode: classifyProviderError(err),
+          }),
+        )
         continue
       }
     }
@@ -1006,8 +1115,19 @@ Never repeat an already completed non-idempotent action (typing/terminal_run).`,
           noRetention: true,
         })
         dailySpendUsd += estimateCostUsd(out.promptTokens, out.completionTokens)
-        const parsedJson = JSON.parse(out.rawText) as unknown
-        const validated = BrainNextStepResponseSchema.safeParse(parsedJson)
+        const parsed = parseModelJsonSafe(out.rawText)
+        if (!parsed.ok) {
+          deps.logWarning(
+            JSON.stringify({
+              event: 'model_json_invalid',
+              taskType: 'next_step',
+              model: vModel,
+              errorCode: parsed.errorCode,
+            }),
+          )
+          continue
+        }
+        const validated = BrainNextStepResponseSchema.safeParse(parsed.value)
         if (validated.success) {
           deps.logMetadata({
             userId: params.userId,
@@ -1020,7 +1140,23 @@ Never repeat an already completed non-idempotent action (typing/terminal_run).`,
           })
           return { status: 200, body: { ok: true, decision: validated.data } }
         }
-      } catch {
+        deps.logWarning(
+          JSON.stringify({
+            event: 'model_schema_invalid',
+            taskType: 'next_step',
+            model: vModel,
+            issueCount: validated.error.issues.length,
+          }),
+        )
+      } catch (err) {
+        deps.logWarning(
+          JSON.stringify({
+            event: 'model_attempt_failed',
+            taskType: 'next_step',
+            model: vModel,
+            errorCode: classifyProviderError(err),
+          }),
+        )
         continue
       }
     }
@@ -1059,8 +1195,20 @@ Never repeat an already completed non-idempotent action (typing/terminal_run).`,
       totalCompletionTokens += out.completionTokens
       dailySpendUsd += estimateCostUsd(out.promptTokens, out.completionTokens)
 
-      const parsedJson = JSON.parse(out.rawText) as unknown
-      const validated = BrainPlanResponseSchema.safeParse(parsedJson)
+      const parsed = parseModelJsonSafe(out.rawText)
+      if (!parsed.ok) {
+        deps.logWarning(
+          JSON.stringify({
+            event: 'model_json_invalid',
+            taskType: 'plan',
+            model,
+            attempt,
+            errorCode: parsed.errorCode,
+          }),
+        )
+        continue
+      }
+      const validated = BrainPlanResponseSchema.safeParse(parsed.value)
       if (validated.success) {
         deps.logMetadata({
           userId: params.userId,
@@ -1073,7 +1221,25 @@ Never repeat an already completed non-idempotent action (typing/terminal_run).`,
         })
         return { status: 200, body: { ok: true, plan: validated.data } }
       }
-    } catch {
+      deps.logWarning(
+        JSON.stringify({
+          event: 'model_schema_invalid',
+          taskType: 'plan',
+          model,
+          attempt,
+          issueCount: validated.error.issues.length,
+        }),
+      )
+    } catch (err) {
+      deps.logWarning(
+        JSON.stringify({
+          event: 'model_attempt_failed',
+          taskType: 'plan',
+          model,
+          attempt,
+          errorCode: classifyProviderError(err),
+        }),
+      )
       if (attempt === 0) continue
       deps.logMetadata({
         userId: params.userId,

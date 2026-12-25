@@ -59,3 +59,61 @@ test('relay isolates users and delivers events incrementally by seq', () => {
   const second = getMobileStatusAndEvents('user-a', first.nextSeq, t0)
   assert.equal(second.events.length, 0)
 })
+
+test('Phase 7: relay prevents duplicate submit IDs and enforces confirmation expiry', () => {
+  resetRelayForTest()
+  const now = 5_000_000
+  const limiter = new SlidingWindowLimiter(25, 60_000)
+
+  handleDesktopPoll('u-rel', 'win-1', 'MyPC', now)
+
+  const first = enqueueMobileCommand(
+    'u-rel',
+    { action: 'submit', id: 'same-id', sessionId: 's1', text: 'افتح كرسر' },
+    now + 100,
+    limiter,
+  )
+  assert.equal(first.status, 200)
+  assert.equal(first.body.accepted, true)
+
+  const dup = enqueueMobileCommand(
+    'u-rel',
+    { action: 'submit', id: 'same-id', sessionId: 's1', text: 'افتح كرسر' },
+    now + 200,
+    limiter,
+  )
+  assert.equal(dup.status, 200)
+  assert.equal(dup.body.accepted, false)
+  assert.equal(dup.body.duplicate, true)
+
+  handleDesktopEvent(
+    'u-rel',
+    'win-1',
+    { type: 'needs_confirmation', id: 'c-1', action: 'npm run dev', risk: 'high', expiresAt: now + 5000 },
+    now + 300,
+  )
+
+  const expired = enqueueMobileCommand(
+    'u-rel',
+    { action: 'confirm', id: 'c-1', approved: true },
+    now + 6000,
+    limiter,
+  )
+  assert.equal(expired.status, 410)
+  assert.equal(expired.body.error, 'confirmation_expired')
+
+  handleDesktopEvent(
+    'u-rel',
+    'win-1',
+    { type: 'needs_confirmation', id: 'c-2', action: 'npm test', risk: 'high', expiresAt: now + 15000 },
+    now + 6100,
+  )
+  const validConfirm = enqueueMobileCommand(
+    'u-rel',
+    { action: 'confirm', id: 'c-2', approved: true },
+    now + 7000,
+    limiter,
+  )
+  assert.equal(validConfirm.status, 200)
+  assert.equal(validConfirm.body.accepted, true)
+})

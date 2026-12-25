@@ -2,8 +2,10 @@ import { z } from 'zod'
 import { SlidingWindowLimiter } from './rate-limit'
 
 export const RELAY_ONLINE_TTL_MS = 20_000
+export const DEFAULT_CONFIRMATION_TTL_MS = 60_000
 const MAX_EVENTS_PER_USER = 80
 const MAX_PENDING_ACTIONS = 16
+const MAX_SEEN_SUBMIT_IDS = 100
 
 export const RelayCommandSchema = z.discriminatedUnion('action', [
   z
@@ -60,6 +62,14 @@ export interface RelayEventEnvelope {
   event: Record<string, unknown>
 }
 
+export interface PendingConfirmationState {
+  commandId: string
+  action: string
+  risk: string
+  createdAt: number
+  expiresAt: number
+}
+
 interface UserRelayBucket {
   deviceId: string | null
   deviceName: string | null
@@ -67,6 +77,8 @@ interface UserRelayBucket {
   pendingActions: RelayCommand[]
   events: RelayEventEnvelope[]
   nextSeq: number
+  seenSubmitIds: string[]
+  pendingConfirmations: Map<string, PendingConfirmationState>
 }
 
 const buckets = new Map<string, UserRelayBucket>()
@@ -82,6 +94,8 @@ function getOrCreateBucket(userId: string): UserRelayBucket {
       pendingActions: [],
       events: [],
       nextSeq: 1,
+      seenSubmitIds: [],
+      pendingConfirmations: new Map(),
     }
     buckets.set(userId, b)
   }
@@ -121,6 +135,26 @@ export function handleDesktopEvent(
   const b = getOrCreateBucket(userId)
   b.deviceId = deviceId
   b.lastSeenAt = now
+
+  // Track pending confirmations and clear them when task finishes
+  const evType = typeof event.type === 'string' ? event.type : ''
+  const evId = typeof event.id === 'string' ? event.id : ''
+  if (evType === 'needs_confirmation' && evId) {
+    const expiresAt =
+      typeof event.expiresAt === 'number' && Number.isFinite(event.expiresAt)
+        ? event.expiresAt
+        : now + DEFAULT_CONFIRMATION_TTL_MS
+    b.pendingConfirmations.set(evId, {
+      commandId: evId,
+      action: typeof event.action === 'string' ? event.action : 'confirm',
+      risk: typeof event.risk === 'string' ? event.risk : 'high',
+      createdAt: now,
+      expiresAt,
+    })
+  } else if (evType === 'result' && evId) {
+    b.pendingConfirmations.delete(evId)
+  }
+
   const seq = b.nextSeq++
   b.events.push({ seq, event })
   if (b.events.length > MAX_EVENTS_PER_USER) {
@@ -146,6 +180,29 @@ export function enqueueMobileCommand(
     return { status: 503, body: { ok: false, error: 'desktop_offline' } }
   }
   const b = getOrCreateBucket(userId)
+
+  // Deduplicate repeated submit requests with the same command ID
+  if (parsed.data.action === 'submit') {
+    if (b.seenSubmitIds.includes(parsed.data.id)) {
+      return { status: 200, body: { ok: true, accepted: false, duplicate: true } }
+    }
+    b.seenSubmitIds.push(parsed.data.id)
+    if (b.seenSubmitIds.length > MAX_SEEN_SUBMIT_IDS) {
+      b.seenSubmitIds.splice(0, b.seenSubmitIds.length - MAX_SEEN_SUBMIT_IDS)
+    }
+  }
+
+  // Validate confirmation binding & expiry when tracked
+  if (parsed.data.action === 'confirm') {
+    const pending = b.pendingConfirmations.get(parsed.data.id)
+    if (pending) {
+      b.pendingConfirmations.delete(parsed.data.id)
+      if (now > pending.expiresAt) {
+        return { status: 410, body: { ok: false, error: 'confirmation_expired' } }
+      }
+    }
+  }
+
   if (b.pendingActions.length >= MAX_PENDING_ACTIONS) {
     return { status: 429, body: { ok: false, error: 'queue_full' } }
   }

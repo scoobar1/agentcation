@@ -1,0 +1,5273 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-12-25",
+  "platform": "windows",
+  "reservedBlockedKeys": [
+    "Ctrl+Shift+X",
+    "Alt+F4"
+  ],
+  "totalShortcuts": 232,
+  "shortcuts": [
+    {
+      "id": "global.enter",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Enter"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Confirm or submit current input/action.",
+      "expectedOutcome": "Focused action is triggered or new line inserted.",
+      "phrases_ar": [
+        "اضغط انتر",
+        "دوس انتر",
+        "تأكيد",
+        "نفذ",
+        "enter"
+      ],
+      "phrases_en": [
+        "press enter",
+        "hit enter",
+        "confirm"
+      ]
+    },
+    {
+      "id": "global.tab",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Tab"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Move focus to the next field or control.",
+      "expectedOutcome": "Focus moves forward.",
+      "phrases_ar": [
+        "اضغط تاب",
+        "الحقل التالي",
+        "الخانة اللي بعدها",
+        "اللي بعده"
+      ],
+      "phrases_en": [
+        "press tab",
+        "next field"
+      ]
+    },
+    {
+      "id": "global.shift_tab",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Shift+Tab"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Move focus to the previous field or control.",
+      "expectedOutcome": "Focus moves backward.",
+      "phrases_ar": [
+        "الحقل السابق",
+        "شيفت تاب",
+        "الخانة اللي قبلها"
+      ],
+      "phrases_en": [
+        "previous field",
+        "shift tab"
+      ]
+    },
+    {
+      "id": "global.esc",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Esc"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Dismiss active popup, menu, or dialog.",
+      "expectedOutcome": "Popup/dialog closes.",
+      "phrases_ar": [
+        "اضغط اسكيب",
+        "اقفل القائمة",
+        "الغاء",
+        "اخرج من القائمة",
+        "esc"
+      ],
+      "phrases_en": [
+        "press escape",
+        "dismiss",
+        "cancel popup"
+      ]
+    },
+    {
+      "id": "global.space",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Space"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Press Space bar.",
+      "expectedOutcome": "Space inserted or focused control toggled.",
+      "phrases_ar": [
+        "اضغط مسافة",
+        "سبيس"
+      ],
+      "phrases_en": [
+        "press space",
+        "spacebar"
+      ]
+    },
+    {
+      "id": "global.backspace",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Backspace"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Delete character before cursor.",
+      "expectedOutcome": "Previous character removed.",
+      "phrases_ar": [
+        "امسح حرف",
+        "باك سبيس",
+        "ارجع حرف"
+      ],
+      "phrases_en": [
+        "backspace",
+        "delete character"
+      ]
+    },
+    {
+      "id": "global.delete",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Delete"
+      ],
+      "risk": "medium",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Delete selected item or next character.",
+      "expectedOutcome": "Selected item deleted.",
+      "phrases_ar": [
+        "ديليت",
+        "احذف المحدد",
+        "امسح المحدد"
+      ],
+      "phrases_en": [
+        "delete",
+        "delete selection"
+      ]
+    },
+    {
+      "id": "global.select_all",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+A"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select all text or items in the active view.",
+      "expectedOutcome": "All items/text become selected.",
+      "phrases_ar": [
+        "حدد الكل",
+        "اختار الكل",
+        "سلكت اول",
+        "علم على الكل"
+      ],
+      "phrases_en": [
+        "select all",
+        "highlight all"
+      ]
+    },
+    {
+      "id": "global.copy",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+C"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Copy selected content to clipboard.",
+      "expectedOutcome": "Clipboard updated with selection.",
+      "phrases_ar": [
+        "انسخ",
+        "كوبي",
+        "انسخ المحدد",
+        "copy"
+      ],
+      "phrases_en": [
+        "copy",
+        "copy selection"
+      ]
+    },
+    {
+      "id": "global.paste",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+V"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Paste clipboard content at cursor.",
+      "expectedOutcome": "Clipboard content inserted.",
+      "phrases_ar": [
+        "الصق",
+        "بيست",
+        "حط اللي نسخته",
+        "paste"
+      ],
+      "phrases_en": [
+        "paste",
+        "paste clipboard"
+      ]
+    },
+    {
+      "id": "global.paste_plain",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Shift+V"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Paste plain text without formatting.",
+      "expectedOutcome": "Unformatted text pasted.",
+      "phrases_ar": [
+        "الصق بدون تنسيق",
+        "بيست بدون فورمات",
+        "لصق نص صافي"
+      ],
+      "phrases_en": [
+        "paste without formatting",
+        "paste plain text"
+      ]
+    },
+    {
+      "id": "global.cut",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+X"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Cut selected content to clipboard.",
+      "expectedOutcome": "Selection removed and placed in clipboard.",
+      "phrases_ar": [
+        "قص",
+        "كت",
+        "اقطع المحدد",
+        "cut"
+      ],
+      "phrases_en": [
+        "cut",
+        "cut selection"
+      ]
+    },
+    {
+      "id": "global.undo",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Z"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Undo the last action.",
+      "expectedOutcome": "Previous state restored.",
+      "phrases_ar": [
+        "تراجع",
+        "ارجع خطوة",
+        "اندو",
+        "رجع اللي عملته",
+        "undo"
+      ],
+      "phrases_en": [
+        "undo",
+        "revert last action"
+      ]
+    },
+    {
+      "id": "global.redo",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Y"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Redo the last undone action.",
+      "expectedOutcome": "Undone action reapplied.",
+      "phrases_ar": [
+        "اعادة",
+        "ريدو",
+        "اعملها تاني",
+        "redo"
+      ],
+      "phrases_en": [
+        "redo"
+      ]
+    },
+    {
+      "id": "global.redo_alt",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Shift+Z"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Redo alternate shortcut.",
+      "expectedOutcome": "Undone action reapplied.",
+      "phrases_ar": [
+        "اعادة الخطوة",
+        "ريدو بديل"
+      ],
+      "phrases_en": [
+        "redo alternate"
+      ]
+    },
+    {
+      "id": "global.delete_prev_word",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Backspace"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Delete the previous word.",
+      "expectedOutcome": "Word before cursor removed.",
+      "phrases_ar": [
+        "امسح الكلمة اللي ورا",
+        "امسح اخر كلمة"
+      ],
+      "phrases_en": [
+        "delete previous word"
+      ]
+    },
+    {
+      "id": "global.delete_next_word",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Delete"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Delete the next word.",
+      "expectedOutcome": "Word after cursor removed.",
+      "phrases_ar": [
+        "امسح الكلمة اللي قدام",
+        "امسح الكلمة التالية"
+      ],
+      "phrases_en": [
+        "delete next word"
+      ]
+    },
+    {
+      "id": "global.save",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+S"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Save current file or document.",
+      "expectedOutcome": "Document saved without unsaved marker.",
+      "phrases_ar": [
+        "احفظ",
+        "احفظ الملف",
+        "سيف",
+        "خزن الملف",
+        "save"
+      ],
+      "phrases_en": [
+        "save",
+        "save file"
+      ]
+    },
+    {
+      "id": "global.save_as",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Shift+S"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Save As dialog.",
+      "expectedOutcome": "Save As dialog appears.",
+      "phrases_ar": [
+        "احفظ باسم",
+        "سيف از",
+        "احفظ نسخة تانية"
+      ],
+      "phrases_en": [
+        "save as"
+      ]
+    },
+    {
+      "id": "global.open",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+O"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open file dialog.",
+      "expectedOutcome": "Open file dialog appears.",
+      "phrases_ar": [
+        "افتح ملف",
+        "اوبن فايل"
+      ],
+      "phrases_en": [
+        "open file"
+      ]
+    },
+    {
+      "id": "global.new",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+N"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Create new file or window.",
+      "expectedOutcome": "New document/window opened.",
+      "phrases_ar": [
+        "ملف جديد",
+        "جديد",
+        "نافذة جديدة"
+      ],
+      "phrases_en": [
+        "new file",
+        "new window"
+      ]
+    },
+    {
+      "id": "global.print",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+P"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Print current document or quick open.",
+      "expectedOutcome": "Print or quick open dialog appears.",
+      "phrases_ar": [
+        "اطبع",
+        "طباعة",
+        "برنت"
+      ],
+      "phrases_en": [
+        "print"
+      ]
+    },
+    {
+      "id": "global.find",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+F"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open find bar in active window.",
+      "expectedOutcome": "Find input appears.",
+      "phrases_ar": [
+        "ابحث هنا",
+        "بحث في الصفحة",
+        "فايند",
+        "دور على"
+      ],
+      "phrases_en": [
+        "find",
+        "search in view"
+      ]
+    },
+    {
+      "id": "global.replace",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+H"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open find and replace.",
+      "expectedOutcome": "Find and replace dialog opens.",
+      "phrases_ar": [
+        "بحث واستبدال",
+        "استبدل",
+        "ريبليس"
+      ],
+      "phrases_en": [
+        "find and replace"
+      ]
+    },
+    {
+      "id": "global.home",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Home"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Jump to beginning of line.",
+      "expectedOutcome": "Cursor moves to line start.",
+      "phrases_ar": [
+        "اول السطر",
+        "هوم"
+      ],
+      "phrases_en": [
+        "start of line",
+        "home"
+      ]
+    },
+    {
+      "id": "global.end",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "End"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Jump to end of line.",
+      "expectedOutcome": "Cursor moves to line end.",
+      "phrases_ar": [
+        "اخر السطر",
+        "اند"
+      ],
+      "phrases_en": [
+        "end of line",
+        "end"
+      ]
+    },
+    {
+      "id": "global.go_to_top",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Home"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Jump to top of document.",
+      "expectedOutcome": "Scrolled to top.",
+      "phrases_ar": [
+        "روح فوق خالص",
+        "اول الملف",
+        "اول الصفحة"
+      ],
+      "phrases_en": [
+        "go to top",
+        "document start"
+      ]
+    },
+    {
+      "id": "global.go_to_bottom",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+End"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Jump to bottom of document.",
+      "expectedOutcome": "Scrolled to bottom.",
+      "phrases_ar": [
+        "روح تحت خالص",
+        "اخر الملف",
+        "اخر الصفحة"
+      ],
+      "phrases_en": [
+        "go to bottom",
+        "document end"
+      ]
+    },
+    {
+      "id": "global.page_up",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "PageUp"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Scroll one page up.",
+      "expectedOutcome": "Viewport moves up one page.",
+      "phrases_ar": [
+        "صفحة لفوق",
+        "بيدج اب",
+        "اطلع صفحة"
+      ],
+      "phrases_en": [
+        "page up"
+      ]
+    },
+    {
+      "id": "global.page_down",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "PageDown"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Scroll one page down.",
+      "expectedOutcome": "Viewport moves down one page.",
+      "phrases_ar": [
+        "صفحة لتحت",
+        "بيدج داون",
+        "انزل صفحة"
+      ],
+      "phrases_en": [
+        "page down"
+      ]
+    },
+    {
+      "id": "global.up",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Up"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Arrow up.",
+      "expectedOutcome": "Cursor/selection moves up.",
+      "phrases_ar": [
+        "سهم لفوق",
+        "فوق"
+      ],
+      "phrases_en": [
+        "arrow up"
+      ]
+    },
+    {
+      "id": "global.down",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Down"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Arrow down.",
+      "expectedOutcome": "Cursor/selection moves down.",
+      "phrases_ar": [
+        "سهم لتحت",
+        "تحت"
+      ],
+      "phrases_en": [
+        "arrow down"
+      ]
+    },
+    {
+      "id": "global.left",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Left"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Arrow left.",
+      "expectedOutcome": "Cursor/selection moves left.",
+      "phrases_ar": [
+        "سهم شمال",
+        "شمال"
+      ],
+      "phrases_en": [
+        "arrow left"
+      ]
+    },
+    {
+      "id": "global.right",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Right"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Arrow right.",
+      "expectedOutcome": "Cursor/selection moves right.",
+      "phrases_ar": [
+        "سهم يمين",
+        "يمين"
+      ],
+      "phrases_en": [
+        "arrow right"
+      ]
+    },
+    {
+      "id": "global.select_to_home",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Shift+Home"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select to start of line.",
+      "expectedOutcome": "Text to line start selected.",
+      "phrases_ar": [
+        "حدد لاول السطر",
+        "حدد من هنا لاول السطر"
+      ],
+      "phrases_en": [
+        "select to line start"
+      ]
+    },
+    {
+      "id": "global.select_to_end",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Shift+End"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select to end of line.",
+      "expectedOutcome": "Text to line end selected.",
+      "phrases_ar": [
+        "حدد لاخر السطر",
+        "حدد من هنا لاخر السطر"
+      ],
+      "phrases_en": [
+        "select to line end"
+      ]
+    },
+    {
+      "id": "global.context_menu",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "Shift+F10"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open context menu via keyboard.",
+      "expectedOutcome": "Context menu opens.",
+      "phrases_ar": [
+        "افتح قائمة يمين الماوس",
+        "كليك يمين بالكيبورد"
+      ],
+      "phrases_en": [
+        "context menu"
+      ]
+    },
+    {
+      "id": "global.f1_help",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "F1"
+      ],
+      "risk": "low",
+      "category": "help",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open help.",
+      "expectedOutcome": "Help view opens.",
+      "phrases_ar": [
+        "افتح المساعدة",
+        "هيلب"
+      ],
+      "phrases_en": [
+        "help"
+      ]
+    },
+    {
+      "id": "global.f2_rename",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "F2"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Rename selected item or edit cell.",
+      "expectedOutcome": "Inline rename/edit mode activates.",
+      "phrases_ar": [
+        "اعادة تسمية",
+        "غير الاسم",
+        "تعديل الاسم"
+      ],
+      "phrases_en": [
+        "rename"
+      ]
+    },
+    {
+      "id": "global.f5_refresh",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "F5"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Refresh active window.",
+      "expectedOutcome": "Active view reloads.",
+      "phrases_ar": [
+        "حدث",
+        "ريفريش",
+        "اعمل تحديث"
+      ],
+      "phrases_en": [
+        "refresh"
+      ]
+    },
+    {
+      "id": "global.f11_fullscreen",
+      "app": "global",
+      "processRegex": ".*",
+      "keys": [
+        "F11"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 10,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle fullscreen mode.",
+      "expectedOutcome": "Window enters or exits fullscreen.",
+      "phrases_ar": [
+        "ملء الشاشة",
+        "فول سكرين",
+        "كبر الشاشة على الاخر"
+      ],
+      "phrases_en": [
+        "fullscreen",
+        "toggle fullscreen"
+      ]
+    },
+    {
+      "id": "windows.alt_tab",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Alt+Tab"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 90,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to previous active window.",
+      "expectedOutcome": "Active window switches.",
+      "phrases_ar": [
+        "بدل النافذة",
+        "التطبيق السابق",
+        "ارجع للبرنامج اللي قبله"
+      ],
+      "phrases_en": [
+        "switch window",
+        "alt tab"
+      ]
+    },
+    {
+      "id": "windows.start_menu",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 90,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Windows Start menu.",
+      "expectedOutcome": "Start menu opens.",
+      "phrases_ar": [
+        "افتح قائمة ابدأ",
+        "قائمة ويندوز",
+        "ستارت منيو"
+      ],
+      "phrases_en": [
+        "open start menu",
+        "start menu"
+      ]
+    },
+    {
+      "id": "windows.lock",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+L"
+      ],
+      "risk": "high",
+      "category": "system",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Lock the Windows workstation.",
+      "expectedOutcome": "Lock screen appears.",
+      "phrases_ar": [
+        "اقفل الجهاز",
+        "قفل الشاشة",
+        "اعمل لوك للكمبيوتر"
+      ],
+      "phrases_en": [
+        "lock pc",
+        "lock screen"
+      ]
+    },
+    {
+      "id": "windows.explorer",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+E"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Windows File Explorer.",
+      "expectedOutcome": "File Explorer window opens.",
+      "phrases_ar": [
+        "افتح الملفات",
+        "افتح الاكسبلورر",
+        "مستكشف الملفات",
+        "افتح ماي كمبيوتر"
+      ],
+      "phrases_en": [
+        "open file explorer",
+        "file explorer"
+      ]
+    },
+    {
+      "id": "windows.settings",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+I"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 85,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Windows Settings.",
+      "expectedOutcome": "Settings app opens.",
+      "phrases_ar": [
+        "افتح اعدادات ويندوز",
+        "اعدادات الجهاز",
+        "سيتنجز ويندوز"
+      ],
+      "phrases_en": [
+        "open windows settings",
+        "system settings"
+      ]
+    },
+    {
+      "id": "windows.run_dialog",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+R"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 90,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Windows Run dialog.",
+      "expectedOutcome": "Run dialog opens.",
+      "phrases_ar": [
+        "افتح رن",
+        "شغل امر ويندوز",
+        "run dialog"
+      ],
+      "phrases_en": [
+        "run dialog",
+        "open run"
+      ]
+    },
+    {
+      "id": "windows.clipboard_history",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+V"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Windows clipboard history.",
+      "expectedOutcome": "Clipboard history panel opens.",
+      "phrases_ar": [
+        "سجل النسخ القديم",
+        "تاريخ الحافظة",
+        "الكليب بورد"
+      ],
+      "phrases_en": [
+        "clipboard history"
+      ]
+    },
+    {
+      "id": "windows.snip_tool",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Shift+S"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Snipping Tool screenshot overlay.",
+      "expectedOutcome": "Screen snip overlay appears.",
+      "phrases_ar": [
+        "خذ اسكرين شوت",
+        "صور جزء من الشاشة",
+        "قص الشاشة",
+        "سنيبنج تول"
+      ],
+      "phrases_en": [
+        "snip screenshot",
+        "take screenshot"
+      ]
+    },
+    {
+      "id": "windows.task_view",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Tab"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Windows Task View.",
+      "expectedOutcome": "Task View opens showing all windows.",
+      "phrases_ar": [
+        "اعرض كل النوافذ",
+        "تاسك فيو",
+        "كل البرامج المفتوحة"
+      ],
+      "phrases_en": [
+        "task view",
+        "show all windows"
+      ]
+    },
+    {
+      "id": "windows.new_desktop",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Ctrl+D"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Create a new virtual desktop.",
+      "expectedOutcome": "New virtual desktop created.",
+      "phrases_ar": [
+        "سطح مكتب افتراضي جديد",
+        "ديسكتوب جديد"
+      ],
+      "phrases_en": [
+        "new virtual desktop"
+      ]
+    },
+    {
+      "id": "windows.next_desktop",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Ctrl+Right"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to next virtual desktop.",
+      "expectedOutcome": "Switches to right virtual desktop.",
+      "phrases_ar": [
+        "الديسكتوب اللي بعده",
+        "سطح المكتب التالي"
+      ],
+      "phrases_en": [
+        "next virtual desktop"
+      ]
+    },
+    {
+      "id": "windows.prev_desktop",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Ctrl+Left"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to previous virtual desktop.",
+      "expectedOutcome": "Switches to left virtual desktop.",
+      "phrases_ar": [
+        "الديسكتوب اللي قبله",
+        "سطح المكتب السابق"
+      ],
+      "phrases_en": [
+        "previous virtual desktop"
+      ]
+    },
+    {
+      "id": "windows.show_desktop",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+D"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Minimize all windows and show desktop.",
+      "expectedOutcome": "Desktop visible.",
+      "phrases_ar": [
+        "اظهر سطح المكتب",
+        "روح للديسكتوب",
+        "صغر كل النوافذ"
+      ],
+      "phrases_en": [
+        "show desktop"
+      ]
+    },
+    {
+      "id": "windows.task_manager",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Ctrl+Shift+Esc"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Windows Task Manager.",
+      "expectedOutcome": "Task Manager opens.",
+      "phrases_ar": [
+        "افتح تاسك مانجر",
+        "مدير المهام",
+        "task manager"
+      ],
+      "phrases_en": [
+        "open task manager",
+        "task manager"
+      ]
+    },
+    {
+      "id": "windows.close_app",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Alt+F4"
+      ],
+      "risk": "high",
+      "category": "window",
+      "priority": 85,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Close the active application window.",
+      "expectedOutcome": "Active app closes.",
+      "phrases_ar": [
+        "اقفل البرنامج",
+        "اقفل التطبيق",
+        "اقفل النافذة دي"
+      ],
+      "phrases_en": [
+        "close application",
+        "close app",
+        "alt f4"
+      ]
+    },
+    {
+      "id": "windows.snap_left",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Left"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Snap active window to left half.",
+      "expectedOutcome": "Window snapped left.",
+      "phrases_ar": [
+        "حط النافذة شمال",
+        "سناب شمال",
+        "جيبها على الشمال"
+      ],
+      "phrases_en": [
+        "snap window left",
+        "snap left"
+      ]
+    },
+    {
+      "id": "windows.snap_right",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Right"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Snap active window to right half.",
+      "expectedOutcome": "Window snapped right.",
+      "phrases_ar": [
+        "حط النافذة يمين",
+        "سناب يمين",
+        "جيبها على اليمين"
+      ],
+      "phrases_en": [
+        "snap window right",
+        "snap right"
+      ]
+    },
+    {
+      "id": "windows.maximize",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Up"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Maximize active window.",
+      "expectedOutcome": "Window maximized.",
+      "phrases_ar": [
+        "كبر النافذة",
+        "ماكسيمايز",
+        "كبر الشاشة"
+      ],
+      "phrases_en": [
+        "maximize window",
+        "maximize"
+      ]
+    },
+    {
+      "id": "windows.minimize",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Down"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Restore or minimize active window.",
+      "expectedOutcome": "Window restored or minimized.",
+      "phrases_ar": [
+        "صغر النافذة",
+        "مينيمايز",
+        "نزل النافذة"
+      ],
+      "phrases_en": [
+        "minimize window",
+        "minimize"
+      ]
+    },
+    {
+      "id": "windows.move_monitor_left",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Shift+Left"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Move window to left monitor.",
+      "expectedOutcome": "Window moves to left display.",
+      "phrases_ar": [
+        "انقل النافذة للشاشة الشمال",
+        "وديها الشاشة الشمال"
+      ],
+      "phrases_en": [
+        "move to left monitor"
+      ]
+    },
+    {
+      "id": "windows.move_monitor_right",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+Shift+Right"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 95,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Move window to right monitor.",
+      "expectedOutcome": "Window moves to right display.",
+      "phrases_ar": [
+        "انقل النافذة للشاشة اليمين",
+        "وديها الشاشة اليمين"
+      ],
+      "phrases_en": [
+        "move to right monitor"
+      ]
+    },
+    {
+      "id": "windows.project",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+P"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 90,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open display projection switcher.",
+      "expectedOutcome": "Project sidebar opens.",
+      "phrases_ar": [
+        "اختار الشاشات",
+        "وضع العرض على الشاشات"
+      ],
+      "phrases_en": [
+        "project display"
+      ]
+    },
+    {
+      "id": "windows.emoji",
+      "app": "windows",
+      "processRegex": ".*",
+      "keys": [
+        "Win+."
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 90,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Windows emoji picker.",
+      "expectedOutcome": "Emoji panel appears.",
+      "phrases_ar": [
+        "افتح الايموجي",
+        "ايموجي"
+      ],
+      "phrases_en": [
+        "emoji panel",
+        "open emoji"
+      ]
+    },
+    {
+      "id": "explorer.new_folder",
+      "app": "explorer",
+      "processRegex": "^explorer$",
+      "keys": [
+        "Ctrl+Shift+N"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Create a new folder in File Explorer.",
+      "expectedOutcome": "New folder created in rename mode.",
+      "phrases_ar": [
+        "فولدر جديد",
+        "مجلد جديد",
+        "اعمل فولدر"
+      ],
+      "phrases_en": [
+        "new folder",
+        "create folder"
+      ]
+    },
+    {
+      "id": "explorer.properties",
+      "app": "explorer",
+      "processRegex": "^explorer$",
+      "keys": [
+        "Alt+Enter"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 100,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Open properties dialog for selected item.",
+      "expectedOutcome": "Properties window opens.",
+      "phrases_ar": [
+        "خصائص الملف",
+        "بروبرتيز"
+      ],
+      "phrases_en": [
+        "file properties",
+        "properties"
+      ]
+    },
+    {
+      "id": "explorer.address_bar",
+      "app": "explorer",
+      "processRegex": "^explorer$",
+      "keys": [
+        "Ctrl+L"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Focus File Explorer address bar.",
+      "expectedOutcome": "Address bar focused.",
+      "phrases_ar": [
+        "شريط عنوان الملفات",
+        "مسار المجلد"
+      ],
+      "phrases_en": [
+        "focus address bar"
+      ]
+    },
+    {
+      "id": "explorer.back",
+      "app": "explorer",
+      "processRegex": "^explorer$",
+      "keys": [
+        "Alt+Left"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Navigate back in Explorer.",
+      "expectedOutcome": "Returns to previous folder.",
+      "phrases_ar": [
+        "ارجع ورا في الملفات",
+        "المجلد السابق"
+      ],
+      "phrases_en": [
+        "explorer back"
+      ]
+    },
+    {
+      "id": "explorer.forward",
+      "app": "explorer",
+      "processRegex": "^explorer$",
+      "keys": [
+        "Alt+Right"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Navigate forward in Explorer.",
+      "expectedOutcome": "Goes to next folder.",
+      "phrases_ar": [
+        "روح قدام في الملفات"
+      ],
+      "phrases_en": [
+        "explorer forward"
+      ]
+    },
+    {
+      "id": "explorer.up",
+      "app": "explorer",
+      "processRegex": "^explorer$",
+      "keys": [
+        "Alt+Up"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Go up one folder level.",
+      "expectedOutcome": "Parent folder opens.",
+      "phrases_ar": [
+        "اطلع مستوى لفوق",
+        "المجلد الاب"
+      ],
+      "phrases_en": [
+        "go up one level"
+      ]
+    },
+    {
+      "id": "explorer.delete_forever",
+      "app": "explorer",
+      "processRegex": "^explorer$",
+      "keys": [
+        "Shift+Delete"
+      ],
+      "risk": "high",
+      "category": "file",
+      "priority": 100,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Permanently delete selected file bypassing Recycle Bin.",
+      "expectedOutcome": "Permanent delete confirmation opens.",
+      "phrases_ar": [
+        "احذف نهائي",
+        "امسح نهائيا بدون سلة"
+      ],
+      "phrases_en": [
+        "permanent delete"
+      ]
+    },
+    {
+      "id": "chrome.new_tab",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+T"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open a new browser tab.",
+      "expectedOutcome": "New tab opens.",
+      "phrases_ar": [
+        "افتح تاب جديد",
+        "تبويب جديد",
+        "نيو تاب",
+        "تاب جديدة"
+      ],
+      "phrases_en": [
+        "new tab",
+        "open new tab"
+      ]
+    },
+    {
+      "id": "chrome.close_tab",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+W"
+      ],
+      "risk": "medium",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Close current browser tab.",
+      "expectedOutcome": "Current tab closes.",
+      "phrases_ar": [
+        "اقفل التاب",
+        "اقفل التبويب",
+        "سكر التاب"
+      ],
+      "phrases_en": [
+        "close tab"
+      ]
+    },
+    {
+      "id": "chrome.reopen_tab",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+T"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Reopen the most recently closed tab.",
+      "expectedOutcome": "Last closed tab restored.",
+      "phrases_ar": [
+        "رجع التاب اللي قفلته",
+        "افتح اخر تاب مقفول",
+        "استرجع التبويب"
+      ],
+      "phrases_en": [
+        "reopen closed tab",
+        "restore tab"
+      ]
+    },
+    {
+      "id": "chrome.next_tab",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Tab"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to next tab.",
+      "expectedOutcome": "Next tab active.",
+      "phrases_ar": [
+        "التاب اللي بعده",
+        "التبويب التالي"
+      ],
+      "phrases_en": [
+        "next tab"
+      ]
+    },
+    {
+      "id": "chrome.prev_tab",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+Tab"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to previous tab.",
+      "expectedOutcome": "Previous tab active.",
+      "phrases_ar": [
+        "التاب اللي قبله",
+        "التبويب السابق"
+      ],
+      "phrases_en": [
+        "previous tab"
+      ]
+    },
+    {
+      "id": "chrome.tab_1",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+1"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to browser tab 1.",
+      "expectedOutcome": "Tab 1 focused.",
+      "phrases_ar": [
+        "روح للتاب رقم 1",
+        "تاب 1",
+        "التاب 1"
+      ],
+      "phrases_en": [
+        "go to tab 1",
+        "tab 1"
+      ]
+    },
+    {
+      "id": "chrome.tab_2",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+2"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to browser tab 2.",
+      "expectedOutcome": "Tab 2 focused.",
+      "phrases_ar": [
+        "روح للتاب رقم 2",
+        "تاب 2",
+        "التاب 2"
+      ],
+      "phrases_en": [
+        "go to tab 2",
+        "tab 2"
+      ]
+    },
+    {
+      "id": "chrome.tab_3",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+3"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to browser tab 3.",
+      "expectedOutcome": "Tab 3 focused.",
+      "phrases_ar": [
+        "روح للتاب رقم 3",
+        "تاب 3",
+        "التاب 3"
+      ],
+      "phrases_en": [
+        "go to tab 3",
+        "tab 3"
+      ]
+    },
+    {
+      "id": "chrome.tab_4",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+4"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to browser tab 4.",
+      "expectedOutcome": "Tab 4 focused.",
+      "phrases_ar": [
+        "روح للتاب رقم 4",
+        "تاب 4",
+        "التاب 4"
+      ],
+      "phrases_en": [
+        "go to tab 4",
+        "tab 4"
+      ]
+    },
+    {
+      "id": "chrome.tab_5",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+5"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to browser tab 5.",
+      "expectedOutcome": "Tab 5 focused.",
+      "phrases_ar": [
+        "روح للتاب رقم 5",
+        "تاب 5",
+        "التاب 5"
+      ],
+      "phrases_en": [
+        "go to tab 5",
+        "tab 5"
+      ]
+    },
+    {
+      "id": "chrome.tab_6",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+6"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to browser tab 6.",
+      "expectedOutcome": "Tab 6 focused.",
+      "phrases_ar": [
+        "روح للتاب رقم 6",
+        "تاب 6",
+        "التاب 6"
+      ],
+      "phrases_en": [
+        "go to tab 6",
+        "tab 6"
+      ]
+    },
+    {
+      "id": "chrome.tab_7",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+7"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to browser tab 7.",
+      "expectedOutcome": "Tab 7 focused.",
+      "phrases_ar": [
+        "روح للتاب رقم 7",
+        "تاب 7",
+        "التاب 7"
+      ],
+      "phrases_en": [
+        "go to tab 7",
+        "tab 7"
+      ]
+    },
+    {
+      "id": "chrome.tab_8",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+8"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to browser tab 8.",
+      "expectedOutcome": "Tab 8 focused.",
+      "phrases_ar": [
+        "روح للتاب رقم 8",
+        "تاب 8",
+        "التاب 8"
+      ],
+      "phrases_en": [
+        "go to tab 8",
+        "tab 8"
+      ]
+    },
+    {
+      "id": "chrome.last_tab",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+9"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to last browser tab.",
+      "expectedOutcome": "Last tab focused.",
+      "phrases_ar": [
+        "روح لاخر تاب",
+        "اخر تبويب"
+      ],
+      "phrases_en": [
+        "go to last tab",
+        "last tab"
+      ]
+    },
+    {
+      "id": "chrome.address_bar",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+L"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Focus browser address bar.",
+      "expectedOutcome": "URL bar focused and selected.",
+      "phrases_ar": [
+        "شريط العنوان",
+        "اكتب رابط",
+        "روح لليو ار ال"
+      ],
+      "phrases_en": [
+        "focus address bar",
+        "address bar"
+      ]
+    },
+    {
+      "id": "chrome.reload",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+R"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Reload current page.",
+      "expectedOutcome": "Page refreshes.",
+      "phrases_ar": [
+        "اعمل ريفريش",
+        "حدث الصفحة",
+        "ريفريش"
+      ],
+      "phrases_en": [
+        "reload page",
+        "refresh page"
+      ]
+    },
+    {
+      "id": "chrome.hard_reload",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+R"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Hard reload ignoring cache.",
+      "expectedOutcome": "Page reloads without cache.",
+      "phrases_ar": [
+        "ريفريش قوي",
+        "امسح الكاش وحدث",
+        "هارد ريفريش"
+      ],
+      "phrases_en": [
+        "hard reload",
+        "force reload"
+      ]
+    },
+    {
+      "id": "chrome.bookmark",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+D"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Bookmark current page.",
+      "expectedOutcome": "Bookmark popup opens.",
+      "phrases_ar": [
+        "ضيف للمفضلة",
+        "بوك مارك",
+        "احفظ الصفحة في المفضلة"
+      ],
+      "phrases_en": [
+        "bookmark page",
+        "add bookmark"
+      ]
+    },
+    {
+      "id": "chrome.bookmarks_bar",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+B"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle bookmarks bar visibility.",
+      "expectedOutcome": "Bookmarks bar toggled.",
+      "phrases_ar": [
+        "اظهر شريط المفضلة",
+        "اخفي شريط المفضلة"
+      ],
+      "phrases_en": [
+        "toggle bookmarks bar"
+      ]
+    },
+    {
+      "id": "chrome.bookmarks_manager",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+O"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open bookmarks manager.",
+      "expectedOutcome": "Bookmarks manager tab opens.",
+      "phrases_ar": [
+        "ادارة المفضلة",
+        "كل المفضلة"
+      ],
+      "phrases_en": [
+        "bookmarks manager"
+      ]
+    },
+    {
+      "id": "chrome.history",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+H"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open browser history.",
+      "expectedOutcome": "History tab opens.",
+      "phrases_ar": [
+        "افتح الهيستوري",
+        "سجل التصفح",
+        "الهيستوري"
+      ],
+      "phrases_en": [
+        "open history",
+        "history"
+      ]
+    },
+    {
+      "id": "chrome.downloads",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+J"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open browser downloads.",
+      "expectedOutcome": "Downloads tab opens.",
+      "phrases_ar": [
+        "افتح التحميلات",
+        "الداونلودز",
+        "التنزيلات"
+      ],
+      "phrases_en": [
+        "open downloads",
+        "downloads"
+      ]
+    },
+    {
+      "id": "chrome.clear_browsing",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+Delete"
+      ],
+      "risk": "medium",
+      "category": "system",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Clear Browsing Data dialog.",
+      "expectedOutcome": "Clear browsing data dialog opens.",
+      "phrases_ar": [
+        "امسح بيانات التصفح",
+        "امسح الكاش والكوكيز"
+      ],
+      "phrases_en": [
+        "clear browsing data"
+      ]
+    },
+    {
+      "id": "chrome.incognito",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+N"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open new incognito/private window.",
+      "expectedOutcome": "Incognito window opens.",
+      "phrases_ar": [
+        "افتح متصفح خفي",
+        "نافذة خفية",
+        "انكوجنيتو"
+      ],
+      "phrases_en": [
+        "new incognito window",
+        "incognito"
+      ]
+    },
+    {
+      "id": "chrome.back",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Alt+Left"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Navigate back in browser history.",
+      "expectedOutcome": "Previous page loads.",
+      "phrases_ar": [
+        "ارجع صفحة ورا",
+        "ارجع للصفحة اللي فاتت",
+        "باك"
+      ],
+      "phrases_en": [
+        "go back",
+        "browser back"
+      ]
+    },
+    {
+      "id": "chrome.forward",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Alt+Right"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Navigate forward in browser history.",
+      "expectedOutcome": "Next page loads.",
+      "phrases_ar": [
+        "روح صفحة قدام",
+        "فورورد"
+      ],
+      "phrases_en": [
+        "go forward",
+        "browser forward"
+      ]
+    },
+    {
+      "id": "chrome.zoom_in",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+="
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Zoom in browser page.",
+      "expectedOutcome": "Page zoom increases.",
+      "phrases_ar": [
+        "كبر الصفحة",
+        "زووم ان",
+        "كبر الخط في المتصفح"
+      ],
+      "phrases_en": [
+        "zoom in"
+      ]
+    },
+    {
+      "id": "chrome.zoom_out",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+-"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Zoom out browser page.",
+      "expectedOutcome": "Page zoom decreases.",
+      "phrases_ar": [
+        "صغر الصفحة",
+        "زووم اوت",
+        "صغر الخط في المتصفح"
+      ],
+      "phrases_en": [
+        "zoom out"
+      ]
+    },
+    {
+      "id": "chrome.zoom_reset",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+0"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Reset browser zoom to 100%.",
+      "expectedOutcome": "Zoom resets to 100%.",
+      "phrases_ar": [
+        "رجع الزوم طبيعي",
+        "زوم طبيعي",
+        "رست الزوم"
+      ],
+      "phrases_en": [
+        "reset zoom"
+      ]
+    },
+    {
+      "id": "chrome.devtools",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+I"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle Chrome DevTools.",
+      "expectedOutcome": "DevTools panel toggles.",
+      "phrases_ar": [
+        "افتح الديف تولز",
+        "انسبكت",
+        "فحص العنصر"
+      ],
+      "phrases_en": [
+        "open devtools",
+        "inspect"
+      ]
+    },
+    {
+      "id": "chrome.console",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+Shift+J"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open DevTools Console tab.",
+      "expectedOutcome": "Console tab opens.",
+      "phrases_ar": [
+        "افتح الكونسول",
+        "كونسول المتصفح"
+      ],
+      "phrases_en": [
+        "open console"
+      ]
+    },
+    {
+      "id": "chrome.view_source",
+      "app": "chrome",
+      "processRegex": "^(chrome|msedge|brave|firefox)$",
+      "keys": [
+        "Ctrl+U"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "View page HTML source.",
+      "expectedOutcome": "View-source tab opens.",
+      "phrases_ar": [
+        "شوف كود الصفحة",
+        "سورس الصفحة"
+      ],
+      "phrases_en": [
+        "view source"
+      ]
+    },
+    {
+      "id": "vscode.command_palette",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+P"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Command Palette.",
+      "expectedOutcome": "Command palette input opens.",
+      "phrases_ar": [
+        "افتح الكوماند باليت",
+        "لوحة الاوامر",
+        "كوماند باليت"
+      ],
+      "phrases_en": [
+        "open command palette",
+        "command palette"
+      ]
+    },
+    {
+      "id": "vscode.quick_open",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+P"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Quick open file by name.",
+      "expectedOutcome": "Quick Open bar appears.",
+      "phrases_ar": [
+        "افتح ملف بسرعة",
+        "كويك اوبن",
+        "دور على ملف"
+      ],
+      "phrases_en": [
+        "quick open file",
+        "quick open"
+      ]
+    },
+    {
+      "id": "vscode.goto_line",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+G"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Go to line number.",
+      "expectedOutcome": "Go to Line prompt opens.",
+      "phrases_ar": [
+        "روح لسطر رقم",
+        "انتقل للسطر"
+      ],
+      "phrases_en": [
+        "go to line"
+      ]
+    },
+    {
+      "id": "vscode.goto_symbol_file",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+O"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Jump to symbol in current file.",
+      "expectedOutcome": "Symbol picker opens.",
+      "phrases_ar": [
+        "ابحث عن فانكشن في الملف",
+        "سيمبولز الملف"
+      ],
+      "phrases_en": [
+        "go to symbol in file"
+      ]
+    },
+    {
+      "id": "vscode.find_in_file",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+F"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Find in current file.",
+      "expectedOutcome": "Find widget opens.",
+      "phrases_ar": [
+        "ابحث في الملف"
+      ],
+      "phrases_en": [
+        "find in file"
+      ]
+    },
+    {
+      "id": "vscode.replace_in_file",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+H"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Find and replace in current file.",
+      "expectedOutcome": "Replace widget opens.",
+      "phrases_ar": [
+        "ابحث واستبدل في الملف"
+      ],
+      "phrases_en": [
+        "replace in file"
+      ]
+    },
+    {
+      "id": "vscode.search_files",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+F"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Search across entire workspace.",
+      "expectedOutcome": "Workspace Search panel opens.",
+      "phrases_ar": [
+        "ابحث في كل الملفات",
+        "بحث في المشروع",
+        "دور في المشروع"
+      ],
+      "phrases_en": [
+        "search in files",
+        "global search"
+      ]
+    },
+    {
+      "id": "vscode.replace_files",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+H"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Replace across entire workspace.",
+      "expectedOutcome": "Workspace Replace panel opens.",
+      "phrases_ar": [
+        "استبدل في كل الملفات"
+      ],
+      "phrases_en": [
+        "replace in files"
+      ]
+    },
+    {
+      "id": "vscode.toggle_sidebar",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+B"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle primary sidebar.",
+      "expectedOutcome": "Sidebar toggles.",
+      "phrases_ar": [
+        "اخفي القائمة الجانبية",
+        "اظهر القائمة الجانبية",
+        "السايد بار"
+      ],
+      "phrases_en": [
+        "toggle sidebar"
+      ]
+    },
+    {
+      "id": "vscode.explorer",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+E"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Focus file explorer panel.",
+      "expectedOutcome": "Explorer sidebar opens.",
+      "phrases_ar": [
+        "افتح مستكشف الملفات",
+        "الاكسبلورر في المحرر"
+      ],
+      "phrases_en": [
+        "focus explorer"
+      ]
+    },
+    {
+      "id": "vscode.source_control",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+G"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Source Control (Git) panel.",
+      "expectedOutcome": "Source Control view opens.",
+      "phrases_ar": [
+        "افتح جيت",
+        "سورس كنترول",
+        "الجيت"
+      ],
+      "phrases_en": [
+        "open source control",
+        "git panel"
+      ]
+    },
+    {
+      "id": "vscode.run_debug",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+D"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Run and Debug panel.",
+      "expectedOutcome": "Debug sidebar opens.",
+      "phrases_ar": [
+        "افتح الرن والديباج",
+        "الديباج"
+      ],
+      "phrases_en": [
+        "run and debug"
+      ]
+    },
+    {
+      "id": "vscode.toggle_panel",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+J"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle bottom panel.",
+      "expectedOutcome": "Bottom panel toggles.",
+      "phrases_ar": [
+        "اخفي اللوحة السفلية",
+        "اظهر البانل تحت"
+      ],
+      "phrases_en": [
+        "toggle panel"
+      ]
+    },
+    {
+      "id": "vscode.toggle_terminal",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+`"
+      ],
+      "risk": "low",
+      "category": "terminal",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle integrated terminal.",
+      "expectedOutcome": "Integrated terminal toggles.",
+      "phrases_ar": [
+        "افتح التيرمينال",
+        "التيرمينال في المحرر",
+        "الترمينال"
+      ],
+      "phrases_en": [
+        "toggle terminal",
+        "open terminal"
+      ]
+    },
+    {
+      "id": "vscode.new_terminal",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+`"
+      ],
+      "risk": "low",
+      "category": "terminal",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Create a new integrated terminal.",
+      "expectedOutcome": "New terminal spawned.",
+      "phrases_ar": [
+        "تيرمينال جديد",
+        "افتح تيرمينال جديد"
+      ],
+      "phrases_en": [
+        "new terminal"
+      ]
+    },
+    {
+      "id": "vscode.problems",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+M"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Problems/Errors panel.",
+      "expectedOutcome": "Problems panel visible.",
+      "phrases_ar": [
+        "افتح المشاكل",
+        "اظهر الاخطاء",
+        "بروبلمز"
+      ],
+      "phrases_en": [
+        "problems panel",
+        "show errors"
+      ]
+    },
+    {
+      "id": "vscode.settings_ui",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+,"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open editor settings UI.",
+      "expectedOutcome": "Settings tab opens.",
+      "phrases_ar": [
+        "افتح الاعدادات",
+        "اعدادات المحرر",
+        "سيتنجز المحرر"
+      ],
+      "phrases_en": [
+        "open settings",
+        "settings"
+      ]
+    },
+    {
+      "id": "vscode.select_next_occurrence",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+D"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select next matching occurrence.",
+      "expectedOutcome": "Next occurrence added to selection.",
+      "phrases_ar": [
+        "حدد الكلمة اللي بعدها",
+        "التكرار اللي بعده"
+      ],
+      "phrases_en": [
+        "select next occurrence"
+      ]
+    },
+    {
+      "id": "vscode.select_all_occurrences",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+L"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select all occurrences in file.",
+      "expectedOutcome": "All occurrences selected.",
+      "phrases_ar": [
+        "حدد كل التكرارات",
+        "علم على كل زيها"
+      ],
+      "phrases_en": [
+        "select all occurrences"
+      ]
+    },
+    {
+      "id": "vscode.delete_line",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Shift+K"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Delete current line.",
+      "expectedOutcome": "Line deleted.",
+      "phrases_ar": [
+        "امسح السطر",
+        "احذف السطر"
+      ],
+      "phrases_en": [
+        "delete line"
+      ]
+    },
+    {
+      "id": "vscode.move_line_up",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Alt+Up"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Move line up.",
+      "expectedOutcome": "Line shifts up.",
+      "phrases_ar": [
+        "طلع السطر لفوق"
+      ],
+      "phrases_en": [
+        "move line up"
+      ]
+    },
+    {
+      "id": "vscode.move_line_down",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Alt+Down"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Move line down.",
+      "expectedOutcome": "Line shifts down.",
+      "phrases_ar": [
+        "نزل السطر لتحت"
+      ],
+      "phrases_en": [
+        "move line down"
+      ]
+    },
+    {
+      "id": "vscode.copy_line_down",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Shift+Alt+Down"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Duplicate line downward.",
+      "expectedOutcome": "Line copied below.",
+      "phrases_ar": [
+        "نسخ السطر تحته",
+        "كرر السطر تحت"
+      ],
+      "phrases_en": [
+        "copy line down",
+        "duplicate line down"
+      ]
+    },
+    {
+      "id": "vscode.copy_line_up",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Shift+Alt+Up"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Duplicate line upward.",
+      "expectedOutcome": "Line copied above.",
+      "phrases_ar": [
+        "نسخ السطر لفوقه",
+        "كرر السطر فوق"
+      ],
+      "phrases_en": [
+        "copy line up"
+      ]
+    },
+    {
+      "id": "vscode.toggle_comment",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+/"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle line comment.",
+      "expectedOutcome": "Comment toggled.",
+      "phrases_ar": [
+        "اعمل كومنت على السطر",
+        "شيل الكومنت",
+        "كومنت"
+      ],
+      "phrases_en": [
+        "toggle comment",
+        "comment line"
+      ]
+    },
+    {
+      "id": "vscode.block_comment",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Shift+Alt+A"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle block comment.",
+      "expectedOutcome": "Block comment toggled.",
+      "phrases_ar": [
+        "كومنت متعدد السطور",
+        "بلوك كومنت"
+      ],
+      "phrases_en": [
+        "block comment"
+      ]
+    },
+    {
+      "id": "vscode.format_document",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Alt+Shift+F"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Format active document.",
+      "expectedOutcome": "Code formatted.",
+      "phrases_ar": [
+        "نسق الكود",
+        "فورمات",
+        "رتب الكود"
+      ],
+      "phrases_en": [
+        "format document",
+        "format code"
+      ]
+    },
+    {
+      "id": "vscode.rename_symbol",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "F2"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Rename symbol across project.",
+      "expectedOutcome": "Rename input appears.",
+      "phrases_ar": [
+        "غير اسم الفانكشن في كل مكان",
+        "رينيم سيمبول"
+      ],
+      "phrases_en": [
+        "rename symbol"
+      ]
+    },
+    {
+      "id": "vscode.goto_definition",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "F12"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Go to symbol definition.",
+      "expectedOutcome": "Jumps to definition.",
+      "phrases_ar": [
+        "روح للتعريف",
+        "جوتو ديفينشن"
+      ],
+      "phrases_en": [
+        "go to definition"
+      ]
+    },
+    {
+      "id": "vscode.quick_fix",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+."
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Quick Fix menu.",
+      "expectedOutcome": "Quick Fix suggestions appear.",
+      "phrases_ar": [
+        "اقتراحات التصليح",
+        "كويك فيكس"
+      ],
+      "phrases_en": [
+        "quick fix"
+      ]
+    },
+    {
+      "id": "vscode.suggest",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+Space"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Trigger autocomplete suggestions.",
+      "expectedOutcome": "Suggest popup opens.",
+      "phrases_ar": [
+        "اقتراحات الكود",
+        "اوتوكومبليت"
+      ],
+      "phrases_en": [
+        "trigger suggest"
+      ]
+    },
+    {
+      "id": "vscode.next_problem",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "F8"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Jump to next error/warning.",
+      "expectedOutcome": "Cursor moves to next problem.",
+      "phrases_ar": [
+        "المشكلة اللي بعدها",
+        "الخطأ التالي"
+      ],
+      "phrases_en": [
+        "next problem",
+        "next error"
+      ]
+    },
+    {
+      "id": "vscode.split_editor",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+\\"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Split editor pane.",
+      "expectedOutcome": "Editor splits side by side.",
+      "phrases_ar": [
+        "قسم المحرر نصين",
+        "سبليت اديتور"
+      ],
+      "phrases_en": [
+        "split editor"
+      ]
+    },
+    {
+      "id": "vscode.zen_mode",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+K",
+        "Z"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": true,
+      "description": "Toggle Zen Mode.",
+      "expectedOutcome": "Zen Mode toggles.",
+      "phrases_ar": [
+        "زين مود",
+        "وضع التركيز"
+      ],
+      "phrases_en": [
+        "zen mode"
+      ]
+    },
+    {
+      "id": "vscode.save_all",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Ctrl+K",
+        "S"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": true,
+      "description": "Save all open files.",
+      "expectedOutcome": "All dirty files saved.",
+      "phrases_ar": [
+        "احفظ الكل",
+        "احفظ كل الملفات",
+        "سيف اول"
+      ],
+      "phrases_en": [
+        "save all"
+      ]
+    },
+    {
+      "id": "vscode.run",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "F5"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Start debugging.",
+      "expectedOutcome": "Debugger launches.",
+      "phrases_ar": [
+        "شغل الديباج",
+        "ابدا ديباج"
+      ],
+      "phrases_en": [
+        "start debugging"
+      ]
+    },
+    {
+      "id": "vscode.step_over",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "F10"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Debug step over.",
+      "expectedOutcome": "Advances one line.",
+      "phrases_ar": [
+        "خطوة فوق"
+      ],
+      "phrases_en": [
+        "step over"
+      ]
+    },
+    {
+      "id": "vscode.step_into",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "F11"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Debug step into.",
+      "expectedOutcome": "Steps into call.",
+      "phrases_ar": [
+        "خطوة جوا"
+      ],
+      "phrases_en": [
+        "step into"
+      ]
+    },
+    {
+      "id": "vscode.toggle_breakpoint",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "F9"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle breakpoint.",
+      "expectedOutcome": "Breakpoint toggled.",
+      "phrases_ar": [
+        "حط بريك بوينت",
+        "بريك بوينت"
+      ],
+      "phrases_en": [
+        "toggle breakpoint"
+      ]
+    },
+    {
+      "id": "vscode.stop_debug",
+      "app": "vscode",
+      "processRegex": "^(Code|Cursor|Antigravity|Windsurf|Trae)$",
+      "keys": [
+        "Shift+F5"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Stop debugging.",
+      "expectedOutcome": "Debug session terminates.",
+      "phrases_ar": [
+        "اوقف الديباج"
+      ],
+      "phrases_en": [
+        "stop debugging"
+      ]
+    },
+    {
+      "id": "figma.move",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "V"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Move tool.",
+      "expectedOutcome": "Move tool active.",
+      "phrases_ar": [
+        "اداة التحريك",
+        "موف تول"
+      ],
+      "phrases_en": [
+        "move tool"
+      ]
+    },
+    {
+      "id": "figma.frame",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "F"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Frame tool.",
+      "expectedOutcome": "Frame tool active.",
+      "phrases_ar": [
+        "اعمل فريم جديد",
+        "اداة الفريم"
+      ],
+      "phrases_en": [
+        "frame tool"
+      ]
+    },
+    {
+      "id": "figma.rectangle",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "R"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Rectangle tool.",
+      "expectedOutcome": "Rectangle tool active.",
+      "phrases_ar": [
+        "ارسم مستطيل",
+        "مربع"
+      ],
+      "phrases_en": [
+        "rectangle tool"
+      ]
+    },
+    {
+      "id": "figma.ellipse",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "O"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Ellipse tool.",
+      "expectedOutcome": "Ellipse tool active.",
+      "phrases_ar": [
+        "ارسم دائرة",
+        "دايرة"
+      ],
+      "phrases_en": [
+        "ellipse tool"
+      ]
+    },
+    {
+      "id": "figma.line",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "L"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Line tool.",
+      "expectedOutcome": "Line tool active.",
+      "phrases_ar": [
+        "ارسم خط"
+      ],
+      "phrases_en": [
+        "line tool"
+      ]
+    },
+    {
+      "id": "figma.arrow",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Shift+L"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Arrow tool.",
+      "expectedOutcome": "Arrow tool active.",
+      "phrases_ar": [
+        "ارسم سهم",
+        "سهم"
+      ],
+      "phrases_en": [
+        "arrow tool"
+      ]
+    },
+    {
+      "id": "figma.pen",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "P"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Pen tool.",
+      "expectedOutcome": "Pen tool active.",
+      "phrases_ar": [
+        "اداة البن",
+        "القلم"
+      ],
+      "phrases_en": [
+        "pen tool"
+      ]
+    },
+    {
+      "id": "figma.text",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "T"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Text tool.",
+      "expectedOutcome": "Text tool active.",
+      "phrases_ar": [
+        "اضف نص",
+        "اداة الكتابة"
+      ],
+      "phrases_en": [
+        "text tool"
+      ]
+    },
+    {
+      "id": "figma.comment",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "C"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select Comment tool.",
+      "expectedOutcome": "Comment tool active.",
+      "phrases_ar": [
+        "اضف كومنت في فيجما"
+      ],
+      "phrases_en": [
+        "comment tool"
+      ]
+    },
+    {
+      "id": "figma.auto_layout",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Shift+A"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Add Auto Layout to selection.",
+      "expectedOutcome": "Auto Layout applied.",
+      "phrases_ar": [
+        "اعمل اوتو لياوت",
+        "اوتو لي اوت"
+      ],
+      "phrases_en": [
+        "add auto layout",
+        "auto layout"
+      ]
+    },
+    {
+      "id": "figma.group",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+G"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Group selected layers.",
+      "expectedOutcome": "Layers grouped.",
+      "phrases_ar": [
+        "جروب العناصر",
+        "اجمع العناصر"
+      ],
+      "phrases_en": [
+        "group layers",
+        "group"
+      ]
+    },
+    {
+      "id": "figma.ungroup",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+Shift+G"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Ungroup selected group.",
+      "expectedOutcome": "Group dissolved.",
+      "phrases_ar": [
+        "فك الجروب"
+      ],
+      "phrases_en": [
+        "ungroup"
+      ]
+    },
+    {
+      "id": "figma.duplicate",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+D"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Duplicate selected layer or frame.",
+      "expectedOutcome": "Layer duplicated.",
+      "phrases_ar": [
+        "كرر العنصر",
+        "دوبليكيت",
+        "نسخة تانية"
+      ],
+      "phrases_en": [
+        "duplicate layer",
+        "duplicate"
+      ]
+    },
+    {
+      "id": "figma.rename",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+R"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Rename selected layer.",
+      "expectedOutcome": "Layer name editable.",
+      "phrases_ar": [
+        "غير اسم اللير",
+        "سمي الطبقة"
+      ],
+      "phrases_en": [
+        "rename layer"
+      ]
+    },
+    {
+      "id": "figma.component",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+Alt+K"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Create component.",
+      "expectedOutcome": "Component created.",
+      "phrases_ar": [
+        "حول لكومبوننت",
+        "اعمل كومبوننت"
+      ],
+      "phrases_en": [
+        "create component"
+      ]
+    },
+    {
+      "id": "figma.detach",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+Alt+B"
+      ],
+      "risk": "medium",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Detach component instance.",
+      "expectedOutcome": "Instance detached.",
+      "phrases_ar": [
+        "فك الكومبوننت"
+      ],
+      "phrases_en": [
+        "detach instance"
+      ]
+    },
+    {
+      "id": "figma.bring_forward",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+]"
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Bring layer forward one step.",
+      "expectedOutcome": "Layer moves forward.",
+      "phrases_ar": [
+        "قدم طبقة واحدة"
+      ],
+      "phrases_en": [
+        "bring forward"
+      ]
+    },
+    {
+      "id": "figma.send_backward",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+["
+      ],
+      "risk": "low",
+      "category": "design",
+      "priority": 120,
+      "requiresSelection": true,
+      "isChord": false,
+      "description": "Send layer backward one step.",
+      "expectedOutcome": "Layer moves backward.",
+      "phrases_ar": [
+        "اخر طبقة واحدة"
+      ],
+      "phrases_en": [
+        "send backward"
+      ]
+    },
+    {
+      "id": "figma.zoom_fit",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Shift+1"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Zoom to fit all canvas objects.",
+      "expectedOutcome": "Canvas zoomed to fit.",
+      "phrases_ar": [
+        "زووم لعرض كل حاجة",
+        "اعرض التصميم كله"
+      ],
+      "phrases_en": [
+        "zoom to fit"
+      ]
+    },
+    {
+      "id": "figma.zoom_selection",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Shift+2"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Zoom to current selection.",
+      "expectedOutcome": "Selection centered and zoomed.",
+      "phrases_ar": [
+        "زووم للمحدد"
+      ],
+      "phrases_en": [
+        "zoom to selection"
+      ]
+    },
+    {
+      "id": "figma.zoom_100",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Shift+0"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Zoom to 100%.",
+      "expectedOutcome": "Canvas at 100% zoom.",
+      "phrases_ar": [
+        "زووم 100%",
+        "حجم طبيعي"
+      ],
+      "phrases_en": [
+        "zoom 100"
+      ]
+    },
+    {
+      "id": "figma.toggle_ui",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+\\"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Show or hide Figma UI.",
+      "expectedOutcome": "Figma panels toggled.",
+      "phrases_ar": [
+        "اخفي واجهة فيجما",
+        "اظهر واجهة فيجما"
+      ],
+      "phrases_en": [
+        "toggle ui"
+      ]
+    },
+    {
+      "id": "figma.quick_actions",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+/"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Figma quick actions search.",
+      "expectedOutcome": "Quick actions bar opens.",
+      "phrases_ar": [
+        "اكشنز سريعة في فيجما",
+        "بحث فيجما"
+      ],
+      "phrases_en": [
+        "quick actions"
+      ]
+    },
+    {
+      "id": "figma.layers_panel",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Alt+1"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Layers panel.",
+      "expectedOutcome": "Layers panel visible.",
+      "phrases_ar": [
+        "افتح الليرز",
+        "الطبقات"
+      ],
+      "phrases_en": [
+        "layers panel"
+      ]
+    },
+    {
+      "id": "figma.assets_panel",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Alt+2"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Assets panel.",
+      "expectedOutcome": "Assets panel visible.",
+      "phrases_ar": [
+        "افتح الاصول",
+        "الاسيتس"
+      ],
+      "phrases_en": [
+        "assets panel"
+      ]
+    },
+    {
+      "id": "figma.export",
+      "app": "figma",
+      "processRegex": "^(Figma|chrome|msedge|brave)$",
+      "windowTitleRegex": "Figma",
+      "keys": [
+        "Ctrl+Shift+E"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Figma Export dialog.",
+      "expectedOutcome": "Export dialog opens.",
+      "phrases_ar": [
+        "صدر التصميم",
+        "اكسبورت من فيجما"
+      ],
+      "phrases_en": [
+        "export selection",
+        "export"
+      ]
+    },
+    {
+      "id": "excel.select_row",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Shift+Space"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select entire row.",
+      "expectedOutcome": "Row selected.",
+      "phrases_ar": [
+        "حدد الصف"
+      ],
+      "phrases_en": [
+        "select row"
+      ]
+    },
+    {
+      "id": "excel.select_column",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+Space"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select entire column.",
+      "expectedOutcome": "Column selected.",
+      "phrases_ar": [
+        "حدد العمود"
+      ],
+      "phrases_en": [
+        "select column"
+      ]
+    },
+    {
+      "id": "excel.autosum",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Alt+="
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Insert AutoSum formula.",
+      "expectedOutcome": "SUM formula inserted.",
+      "phrases_ar": [
+        "اجمع العمود",
+        "اوتو صم",
+        "معادلة الجمع"
+      ],
+      "phrases_en": [
+        "autosum"
+      ]
+    },
+    {
+      "id": "excel.newline_cell",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Alt+Enter"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Insert newline inside cell.",
+      "expectedOutcome": "Line break added inside cell.",
+      "phrases_ar": [
+        "سطر جديد جوه الخلية"
+      ],
+      "phrases_en": [
+        "new line in cell"
+      ]
+    },
+    {
+      "id": "excel.format_cells",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+1"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Format Cells dialog.",
+      "expectedOutcome": "Format Cells dialog opens.",
+      "phrases_ar": [
+        "فورمات الخلايا",
+        "تنسيق الخلية"
+      ],
+      "phrases_en": [
+        "format cells"
+      ]
+    },
+    {
+      "id": "excel.fill_down",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+D"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Fill selection down.",
+      "expectedOutcome": "Cells filled down.",
+      "phrases_ar": [
+        "عبي تحت بنفس القيمة"
+      ],
+      "phrases_en": [
+        "fill down"
+      ]
+    },
+    {
+      "id": "excel.fill_right",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+R"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Fill selection right.",
+      "expectedOutcome": "Cells filled right.",
+      "phrases_ar": [
+        "عبي يمين بنفس القيمة"
+      ],
+      "phrases_en": [
+        "fill right"
+      ]
+    },
+    {
+      "id": "excel.insert_date",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+;"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Insert current date.",
+      "expectedOutcome": "Today date inserted.",
+      "phrases_ar": [
+        "حط تاريخ النهاردة"
+      ],
+      "phrases_en": [
+        "insert date"
+      ]
+    },
+    {
+      "id": "excel.insert_time",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+Shift+;"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Insert current time.",
+      "expectedOutcome": "Current time inserted.",
+      "phrases_ar": [
+        "حط الوقت الحالي"
+      ],
+      "phrases_en": [
+        "insert time"
+      ]
+    },
+    {
+      "id": "excel.next_sheet",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+PageDown"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to next worksheet.",
+      "expectedOutcome": "Next sheet active.",
+      "phrases_ar": [
+        "الشيت اللي بعده"
+      ],
+      "phrases_en": [
+        "next sheet"
+      ]
+    },
+    {
+      "id": "excel.prev_sheet",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+PageUp"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Switch to previous worksheet.",
+      "expectedOutcome": "Previous sheet active.",
+      "phrases_ar": [
+        "الشيت اللي قبله"
+      ],
+      "phrases_en": [
+        "previous sheet"
+      ]
+    },
+    {
+      "id": "excel.filters",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+Shift+L"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle AutoFilter.",
+      "expectedOutcome": "Filter arrows toggled.",
+      "phrases_ar": [
+        "حط فلاتر",
+        "شيل الفلاتر"
+      ],
+      "phrases_en": [
+        "toggle filters"
+      ]
+    },
+    {
+      "id": "excel.table",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+T"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Create Excel table.",
+      "expectedOutcome": "Create Table dialog opens.",
+      "phrases_ar": [
+        "حول لجدول"
+      ],
+      "phrases_en": [
+        "create table"
+      ]
+    },
+    {
+      "id": "excel.bold",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+B"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle bold.",
+      "expectedOutcome": "Cell bold toggled.",
+      "phrases_ar": [
+        "خلي الخلية بولد",
+        "بولد"
+      ],
+      "phrases_en": [
+        "bold"
+      ]
+    },
+    {
+      "id": "excel.italic",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+I"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle italic.",
+      "expectedOutcome": "Cell italic toggled.",
+      "phrases_ar": [
+        "خلي الخلية مائل"
+      ],
+      "phrases_en": [
+        "italic"
+      ]
+    },
+    {
+      "id": "excel.underline",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "Ctrl+U"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle underline.",
+      "expectedOutcome": "Cell underline toggled.",
+      "phrases_ar": [
+        "حط خط تحت"
+      ],
+      "phrases_en": [
+        "underline"
+      ]
+    },
+    {
+      "id": "excel.edit_cell",
+      "app": "excel",
+      "processRegex": "^EXCEL$",
+      "keys": [
+        "F2"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Edit active cell.",
+      "expectedOutcome": "Cell enters edit mode.",
+      "phrases_ar": [
+        "عدل الخلية"
+      ],
+      "phrases_en": [
+        "edit cell"
+      ]
+    },
+    {
+      "id": "word.bold",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+B"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle bold text.",
+      "expectedOutcome": "Bold formatting toggled.",
+      "phrases_ar": [
+        "بولد",
+        "خلي الكلام بولد",
+        "خط عريض"
+      ],
+      "phrases_en": [
+        "bold"
+      ]
+    },
+    {
+      "id": "word.italic",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+I"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle italic text.",
+      "expectedOutcome": "Italic toggled.",
+      "phrases_ar": [
+        "ايتاليك",
+        "خلي الكلام مائل"
+      ],
+      "phrases_en": [
+        "italic"
+      ]
+    },
+    {
+      "id": "word.underline",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+U"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle underline.",
+      "expectedOutcome": "Underline toggled.",
+      "phrases_ar": [
+        "اندرلاين",
+        "حط خط تحت الكلام"
+      ],
+      "phrases_en": [
+        "underline"
+      ]
+    },
+    {
+      "id": "word.align_left",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+L"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Align paragraph left.",
+      "expectedOutcome": "Paragraph left aligned.",
+      "phrases_ar": [
+        "ظبط شمال",
+        "محاذاة شمال"
+      ],
+      "phrases_en": [
+        "align left"
+      ]
+    },
+    {
+      "id": "word.align_center",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+E"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Center paragraph.",
+      "expectedOutcome": "Paragraph centered.",
+      "phrases_ar": [
+        "ظبط في النص",
+        "توسيط"
+      ],
+      "phrases_en": [
+        "align center"
+      ]
+    },
+    {
+      "id": "word.align_right",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+R"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Align paragraph right.",
+      "expectedOutcome": "Paragraph right aligned.",
+      "phrases_ar": [
+        "ظبط يمين",
+        "محاذاة يمين"
+      ],
+      "phrases_en": [
+        "align right"
+      ]
+    },
+    {
+      "id": "word.justify",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+J"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Justify paragraph.",
+      "expectedOutcome": "Paragraph justified.",
+      "phrases_ar": [
+        "ظبط من الطرفين"
+      ],
+      "phrases_en": [
+        "justify"
+      ]
+    },
+    {
+      "id": "word.hyperlink",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+K"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Insert hyperlink.",
+      "expectedOutcome": "Insert Hyperlink dialog opens.",
+      "phrases_ar": [
+        "حط لينك",
+        "اضف رابط"
+      ],
+      "phrases_en": [
+        "insert hyperlink"
+      ]
+    },
+    {
+      "id": "word.page_break",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+Enter"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Insert page break.",
+      "expectedOutcome": "Page break inserted.",
+      "phrases_ar": [
+        "بريك صفحة",
+        "صفحة جديدة"
+      ],
+      "phrases_en": [
+        "page break"
+      ]
+    },
+    {
+      "id": "word.select_word_left",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+Shift+Left"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select word to the left.",
+      "expectedOutcome": "Previous word selected.",
+      "phrases_ar": [
+        "حدد الكلمة شمال"
+      ],
+      "phrases_en": [
+        "select word left"
+      ]
+    },
+    {
+      "id": "word.select_word_right",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+Shift+Right"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Select word to the right.",
+      "expectedOutcome": "Next word selected.",
+      "phrases_ar": [
+        "حدد الكلمة يمين"
+      ],
+      "phrases_en": [
+        "select word right"
+      ]
+    },
+    {
+      "id": "word.spell_check",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "F7"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Run spelling & grammar check.",
+      "expectedOutcome": "Editor pane opens.",
+      "phrases_ar": [
+        "تدقيق املائي"
+      ],
+      "phrases_en": [
+        "spell check"
+      ]
+    },
+    {
+      "id": "word.save_as",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "F12"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Save As dialog.",
+      "expectedOutcome": "Save As opens.",
+      "phrases_ar": [
+        "احفظ باسم"
+      ],
+      "phrases_en": [
+        "save as"
+      ]
+    },
+    {
+      "id": "word.heading1",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+Alt+1"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Apply Heading 1 style.",
+      "expectedOutcome": "Heading 1 applied.",
+      "phrases_ar": [
+        "حول لعنوان رئيسي"
+      ],
+      "phrases_en": [
+        "heading 1"
+      ]
+    },
+    {
+      "id": "word.heading2",
+      "app": "word",
+      "processRegex": "^WINWORD$",
+      "keys": [
+        "Ctrl+Alt+2"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Apply Heading 2 style.",
+      "expectedOutcome": "Heading 2 applied.",
+      "phrases_ar": [
+        "حول لعنوان فرعي"
+      ],
+      "phrases_en": [
+        "heading 2"
+      ]
+    },
+    {
+      "id": "ppt.new_slide",
+      "app": "powerpoint",
+      "processRegex": "^POWERPNT$",
+      "keys": [
+        "Ctrl+M"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Insert new slide.",
+      "expectedOutcome": "New slide added.",
+      "phrases_ar": [
+        "سلايد جديدة",
+        "شريحة جديدة"
+      ],
+      "phrases_en": [
+        "new slide"
+      ]
+    },
+    {
+      "id": "ppt.start_show",
+      "app": "powerpoint",
+      "processRegex": "^POWERPNT$",
+      "keys": [
+        "F5"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Start slideshow from beginning.",
+      "expectedOutcome": "Presentation starts.",
+      "phrases_ar": [
+        "ابدا العرض",
+        "شغل البرزنتيشن"
+      ],
+      "phrases_en": [
+        "start slideshow"
+      ]
+    },
+    {
+      "id": "ppt.start_current",
+      "app": "powerpoint",
+      "processRegex": "^POWERPNT$",
+      "keys": [
+        "Shift+F5"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Start slideshow from current slide.",
+      "expectedOutcome": "Presentation starts on current slide.",
+      "phrases_ar": [
+        "اعرض من الشريحة الحالية"
+      ],
+      "phrases_en": [
+        "slideshow from current"
+      ]
+    },
+    {
+      "id": "ppt.duplicate_slide",
+      "app": "powerpoint",
+      "processRegex": "^POWERPNT$",
+      "keys": [
+        "Ctrl+D"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Duplicate selected slide or shape.",
+      "expectedOutcome": "Item duplicated.",
+      "phrases_ar": [
+        "كرر السلايد",
+        "كرر الشريحة"
+      ],
+      "phrases_en": [
+        "duplicate slide"
+      ]
+    },
+    {
+      "id": "as.find_action",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+Shift+A"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Find Action dialog.",
+      "expectedOutcome": "Find Action popup opens.",
+      "phrases_ar": [
+        "ابحث عن اكشن"
+      ],
+      "phrases_en": [
+        "find action"
+      ]
+    },
+    {
+      "id": "as.goto_class",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+N"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Go to class.",
+      "expectedOutcome": "Class search opens.",
+      "phrases_ar": [
+        "روح لكلاس"
+      ],
+      "phrases_en": [
+        "go to class"
+      ]
+    },
+    {
+      "id": "as.goto_file",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+Shift+N"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Go to file.",
+      "expectedOutcome": "File search opens.",
+      "phrases_ar": [
+        "روح لملف"
+      ],
+      "phrases_en": [
+        "go to file"
+      ]
+    },
+    {
+      "id": "as.recent_files",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+E"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Show recent files.",
+      "expectedOutcome": "Recent files popup opens.",
+      "phrases_ar": [
+        "الملفات الاخيرة"
+      ],
+      "phrases_en": [
+        "recent files"
+      ]
+    },
+    {
+      "id": "as.format_code",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+Alt+L"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Reformat code.",
+      "expectedOutcome": "Code formatted.",
+      "phrases_ar": [
+        "نسق الكود"
+      ],
+      "phrases_en": [
+        "reformat code"
+      ]
+    },
+    {
+      "id": "as.optimize_imports",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+Alt+O"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Optimize imports.",
+      "expectedOutcome": "Unused imports removed.",
+      "phrases_ar": [
+        "نضف الامبورتات"
+      ],
+      "phrases_en": [
+        "optimize imports"
+      ]
+    },
+    {
+      "id": "as.run",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Shift+F10"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Run Android app.",
+      "expectedOutcome": "App build and run triggered.",
+      "phrases_ar": [
+        "شغل التطبيق",
+        "رن التطبيق"
+      ],
+      "phrases_en": [
+        "run app"
+      ]
+    },
+    {
+      "id": "as.debug",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Shift+F9"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Debug Android app.",
+      "expectedOutcome": "Debugger starts.",
+      "phrases_ar": [
+        "شغل بالديباج"
+      ],
+      "phrases_en": [
+        "debug app"
+      ]
+    },
+    {
+      "id": "as.stop",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+F2"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Stop running app.",
+      "expectedOutcome": "App stops.",
+      "phrases_ar": [
+        "اوقف التطبيق"
+      ],
+      "phrases_en": [
+        "stop app"
+      ]
+    },
+    {
+      "id": "as.build",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+F9"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Build project.",
+      "expectedOutcome": "Gradle build starts.",
+      "phrases_ar": [
+        "ابني المشروع",
+        "اعمل بيلد"
+      ],
+      "phrases_en": [
+        "build project"
+      ]
+    },
+    {
+      "id": "as.terminal",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Alt+F12"
+      ],
+      "risk": "low",
+      "category": "terminal",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Android Studio terminal.",
+      "expectedOutcome": "Terminal tab opens.",
+      "phrases_ar": [
+        "افتح التيرمينال",
+        "تيرمينال اندرويد ستوديو"
+      ],
+      "phrases_en": [
+        "open terminal"
+      ]
+    },
+    {
+      "id": "as.settings",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+Alt+S"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Android Studio settings.",
+      "expectedOutcome": "Settings window opens.",
+      "phrases_ar": [
+        "الاعدادات",
+        "اعدادات اندرويد ستوديو"
+      ],
+      "phrases_en": [
+        "settings"
+      ]
+    },
+    {
+      "id": "as.project_view",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Alt+1"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle Project tool window.",
+      "expectedOutcome": "Project tree visible.",
+      "phrases_ar": [
+        "افتح شجرة المشروع"
+      ],
+      "phrases_en": [
+        "project view"
+      ]
+    },
+    {
+      "id": "as.commit",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+K"
+      ],
+      "risk": "low",
+      "category": "development",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Commit panel.",
+      "expectedOutcome": "Commit tool window opens.",
+      "phrases_ar": [
+        "اعمل كوميت"
+      ],
+      "phrases_en": [
+        "commit"
+      ]
+    },
+    {
+      "id": "as.find_path",
+      "app": "android_studio",
+      "processRegex": "^(studio64|idea64)$",
+      "keys": [
+        "Ctrl+Shift+F"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Find in project path.",
+      "expectedOutcome": "Find in Files dialog opens.",
+      "phrases_ar": [
+        "ابحث في المشروع"
+      ],
+      "phrases_en": [
+        "find in path"
+      ]
+    },
+    {
+      "id": "terminal.new_tab",
+      "app": "terminal",
+      "processRegex": "^(WindowsTerminal|powershell|pwsh|cmd)$",
+      "keys": [
+        "Ctrl+Shift+T"
+      ],
+      "risk": "low",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open new terminal tab.",
+      "expectedOutcome": "New tab opens.",
+      "phrases_ar": [
+        "تاب تيرمينال جديد",
+        "افتح تاب جديد"
+      ],
+      "phrases_en": [
+        "new terminal tab"
+      ]
+    },
+    {
+      "id": "terminal.close_tab",
+      "app": "terminal",
+      "processRegex": "^(WindowsTerminal|powershell|pwsh|cmd)$",
+      "keys": [
+        "Ctrl+Shift+W"
+      ],
+      "risk": "medium",
+      "category": "window",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Close active terminal tab.",
+      "expectedOutcome": "Tab closes.",
+      "phrases_ar": [
+        "اقفل تاب التيرمينال"
+      ],
+      "phrases_en": [
+        "close terminal tab"
+      ]
+    },
+    {
+      "id": "terminal.find",
+      "app": "terminal",
+      "processRegex": "^(WindowsTerminal|powershell|pwsh|cmd)$",
+      "keys": [
+        "Ctrl+Shift+F"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Search terminal output.",
+      "expectedOutcome": "Search box opens.",
+      "phrases_ar": [
+        "ابحث في التيرمينال"
+      ],
+      "phrases_en": [
+        "find in terminal"
+      ]
+    },
+    {
+      "id": "terminal.copy",
+      "app": "terminal",
+      "processRegex": "^(WindowsTerminal|powershell|pwsh|cmd)$",
+      "keys": [
+        "Ctrl+Shift+C"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Copy selected terminal text.",
+      "expectedOutcome": "Selection copied.",
+      "phrases_ar": [
+        "انسخ من التيرمينال"
+      ],
+      "phrases_en": [
+        "copy terminal output"
+      ]
+    },
+    {
+      "id": "terminal.paste",
+      "app": "terminal",
+      "processRegex": "^(WindowsTerminal|powershell|pwsh|cmd)$",
+      "keys": [
+        "Ctrl+Shift+V"
+      ],
+      "risk": "low",
+      "category": "editing",
+      "priority": 100,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Paste into terminal.",
+      "expectedOutcome": "Text pasted into terminal.",
+      "phrases_ar": [
+        "الصق في التيرمينال"
+      ],
+      "phrases_en": [
+        "paste in terminal"
+      ]
+    },
+    {
+      "id": "whatsapp.search",
+      "app": "whatsapp",
+      "processRegex": "^(WhatsApp|chrome|msedge)$",
+      "windowTitleRegex": "WhatsApp",
+      "keys": [
+        "Ctrl+F"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Search chats in WhatsApp.",
+      "expectedOutcome": "Chat search focused.",
+      "phrases_ar": [
+        "ابحث في واتساب",
+        "دور على شات"
+      ],
+      "phrases_en": [
+        "search whatsapp"
+      ]
+    },
+    {
+      "id": "whatsapp.new_chat",
+      "app": "whatsapp",
+      "processRegex": "^(WhatsApp|chrome|msedge)$",
+      "windowTitleRegex": "WhatsApp",
+      "keys": [
+        "Ctrl+N"
+      ],
+      "risk": "low",
+      "category": "navigation",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Start new chat in WhatsApp.",
+      "expectedOutcome": "New chat list opens.",
+      "phrases_ar": [
+        "شات جديد في واتساب"
+      ],
+      "phrases_en": [
+        "new chat"
+      ]
+    },
+    {
+      "id": "discord.quick_switcher",
+      "app": "discord",
+      "processRegex": "^(Discord|chrome|msedge)$",
+      "windowTitleRegex": "Discord",
+      "keys": [
+        "Ctrl+K"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Discord quick switcher.",
+      "expectedOutcome": "Quick switcher popup opens.",
+      "phrases_ar": [
+        "ابحث في ديسكورد",
+        "روح لقناة في ديسكورد"
+      ],
+      "phrases_en": [
+        "quick switcher"
+      ]
+    },
+    {
+      "id": "discord.mute",
+      "app": "discord",
+      "processRegex": "^(Discord|chrome|msedge)$",
+      "windowTitleRegex": "Discord",
+      "keys": [
+        "Ctrl+Shift+M"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle microphone mute in Discord.",
+      "expectedOutcome": "Mic mute toggled.",
+      "phrases_ar": [
+        "اكتم المايك في ديسكورد",
+        "ميوت"
+      ],
+      "phrases_en": [
+        "toggle mute"
+      ]
+    },
+    {
+      "id": "discord.deafen",
+      "app": "discord",
+      "processRegex": "^(Discord|chrome|msedge)$",
+      "windowTitleRegex": "Discord",
+      "keys": [
+        "Ctrl+Shift+D"
+      ],
+      "risk": "low",
+      "category": "system",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Toggle deafen in Discord.",
+      "expectedOutcome": "Audio deafen toggled.",
+      "phrases_ar": [
+        "اكتم الصوت في ديسكورد",
+        "ديفن"
+      ],
+      "phrases_en": [
+        "toggle deafen"
+      ]
+    },
+    {
+      "id": "notion.quick_find",
+      "app": "notion",
+      "processRegex": "^(Notion|chrome|msedge)$",
+      "windowTitleRegex": "Notion",
+      "keys": [
+        "Ctrl+P"
+      ],
+      "risk": "low",
+      "category": "search",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Open Notion quick search.",
+      "expectedOutcome": "Quick find modal opens.",
+      "phrases_ar": [
+        "ابحث في نوشن",
+        "افتح صفحة في نوشن"
+      ],
+      "phrases_en": [
+        "quick find",
+        "search notion"
+      ]
+    },
+    {
+      "id": "notion.new_page",
+      "app": "notion",
+      "processRegex": "^(Notion|chrome|msedge)$",
+      "windowTitleRegex": "Notion",
+      "keys": [
+        "Ctrl+N"
+      ],
+      "risk": "low",
+      "category": "file",
+      "priority": 120,
+      "requiresSelection": false,
+      "isChord": false,
+      "description": "Create new Notion page.",
+      "expectedOutcome": "New page created.",
+      "phrases_ar": [
+        "صفحة جديدة في نوشن"
+      ],
+      "phrases_en": [
+        "new notion page"
+      ]
+    }
+  ]
+}

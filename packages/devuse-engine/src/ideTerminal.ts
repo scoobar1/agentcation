@@ -1,13 +1,39 @@
 /**
- * Devuse v0.2 — Deterministic IDE Terminal Tools (VS Code, Cursor, Antigravity,
- * Visual Studio, Android Studio) with strict safety & confirmation classification.
+ * Devuse v0.3 — Reliable IDE & Direct Terminal Execution Engine.
+ *
+ * Reliability guarantees:
+ * - Zero fake VERIFIED results.
+ * - Verifies foreground window actually belongs to a known IDE or terminal before typing.
+ * - Fixes shell count verification (shellsAfter > shellsBefore, never >=).
+ * - Provides isolated child-process execution capturing stdout, stderr, exitCode, durationMs,
+ *   timeout cleanup, and optional post-execution verification.
+ * - Unifies security policy with localTools.ts (hard-blocked vs confirmable destructive).
  */
+import { spawn } from 'node:child_process';
+import {
+  DESTRUCTIVE_CONFIRMABLE_PATTERNS,
+  HARD_BLOCKED_COMMAND_PATTERNS,
+  isPathAllowed,
+} from './localTools';
 import { runInPsWorker } from './psWorker';
 import { pressKeys, typeText } from './typingTools';
 import { assertVisibleAndActive } from './visibilityGate';
-import { ensureForeground, getForegroundWindowInfo, withEnglishKeyboard } from './winInput';
+import {
+  ensureForeground,
+  getForegroundWindowInfo,
+  withEnglishKeyboard,
+  type ForegroundInfo,
+} from './winInput';
 
 export type IdeFamily = 'vscode' | 'cursor' | 'antigravity' | 'visual_studio' | 'android_studio';
+
+export type TerminalCommandState =
+  | 'COMMAND_ACCEPTED'
+  | 'COMMAND_RUNNING'
+  | 'COMMAND_SUCCEEDED'
+  | 'COMMAND_FAILED'
+  | 'COMMAND_TIMEOUT'
+  | 'COMMAND_CANCELLED';
 
 export interface OpenIdeWindow {
   pid: number;
@@ -38,11 +64,43 @@ export interface TerminalSafetyDecision {
 
 export interface TerminalRunResult {
   ok: boolean;
-  verdict: 'VERIFIED' | 'NO_EFFECT' | 'UNKNOWN';
+  state: TerminalCommandState;
+  verdict: 'VERIFIED' | 'FAILED' | 'UNVERIFIED' | 'NO_EFFECT' | 'UNKNOWN';
   summary: string;
   secretScreenshotWarning: string;
+  stdout?: string;
+  stderr?: string;
+  exitCode?: number | null;
+  durationMs: number;
+  postVerificationOk?: boolean;
   reason?: string;
 }
+
+export interface TerminalExecOptions {
+  cwd?: string;
+  allowedDirs?: string[];
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** Optional post-execution check; exitCode === 0 alone is not trusted when provided. */
+  postVerify?: (res: { stdout: string; stderr: string; exitCode: number | null }) => Promise<boolean> | boolean;
+}
+
+export interface IdeTerminalDeps {
+  getForegroundWindow?: () => Promise<ForegroundInfo | null>;
+  getProcessNameByPid?: (pid: number) => Promise<string | null>;
+  typeTextFn?: (text: string) => Promise<{ ok: boolean; summary: string; reason?: string }>;
+  pressKeysFn?: (keys: string) => Promise<{ ok: boolean; summary: string; reason?: string }>;
+  listOpenIdeWindowsFn?: (ideFilter?: IdeFamily) => Promise<OpenIdeWindow[]>;
+  ensureForegroundFn?: (spec: { pid: number }) => Promise<{ ok: boolean }>;
+  countShellsFn?: () => Promise<number>;
+  skipVisibilityGate?: boolean;
+}
+
+const KNOWN_TERMINAL_OR_IDE_PROCESS_RE =
+  /^(Code|Cursor|Antigravity|devenv|studio64|WindowsTerminal|powershell|pwsh|cmd|conhost|mintty|wezterm-gui|alacritty|hyper)$/i;
+
+const KNOWN_TERMINAL_TITLE_RE =
+  /(Visual Studio Code|Cursor|Antigravity|Microsoft Visual Studio|Android Studio|PowerShell|Command Prompt|Terminal|cmd\.exe|bash|zsh|wsl)/i;
 
 const IDE_SPECS: Record<
   IdeFamily,
@@ -105,21 +163,13 @@ function classifyProcToIde(processName: string, title: string): IdeFamily | null
   return null;
 }
 
-const DESTRUCTIVE_TERMINAL_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
-  { pattern: /(^|[\s;|&])(rm|del|erase|rmdir|rd|remove-item)\b/i, reason: 'حذف ملفات أو مجلدات' },
-  { pattern: /\b(format|format-volume|diskpart|bcdedit)\b/i, reason: 'تهيئة أو تعديل أقراص النظام' },
-  { pattern: /\bgit\s+push\b.*(--force\b|-f\b|--force-with-lease\b)/i, reason: 'git force push' },
-  { pattern: /\bgit\s+reset\s+--hard\b/i, reason: 'git reset --hard' },
-  { pattern: /\b(shutdown|restart-computer|stop-computer|reboot)\b/i, reason: 'إيقاف أو إعادة تشغيل الجهاز' },
-  { pattern: /\breg(\.exe)?\s+(add|delete|import|unload)\b/i, reason: 'تعديل سجل النظام Registry' },
-  { pattern: /(curl|wget|iwr|invoke-webrequest).*\|\s*(iex|sh|bash|powershell|pwsh)/i, reason: 'تحميل وتشغيل سكربت من الإنترنت' },
-  { pattern: /\b(invoke-expression|iex|set-executionpolicy|icacls|takeown|schtasks)\b/i, reason: 'تعديل صلاحيات أو تنفيذ ديناميكي' },
-];
-
 /**
- * Evaluate whether a terminal command requires explicit native confirmation before execution.
- * - Destructive commands: ALWAYS high-risk confirmation.
- * - Remote (phone) commands: ALWAYS confirmation on desktop.
+ * Unified terminal command safety classification shared with localTools.ts:
+ * - Hard-blocked OS/secret-exfil commands (format, diskpart, .env, -verb runas, net user):
+ *   ALWAYS blocked (`allowed: false`).
+ * - Destructive confirmable commands (rm, git force push, git reset --hard, shutdown, reg, etc.):
+ *   ALWAYS require high-risk confirmation (`requiresConfirmation: true, risk: 'high'`).
+ * - Remote (phone) commands: ALWAYS high-risk confirmation.
  * - Brain-generated commands: ALWAYS confirmation (command shown in full).
  * - User-dictated literal non-destructive local commands: allowed directly.
  */
@@ -137,7 +187,18 @@ export function classifyTerminalCommandSafety(
       reason: 'الأمر فارغ.',
     };
   }
-  for (const rule of DESTRUCTIVE_TERMINAL_PATTERNS) {
+  for (const rule of HARD_BLOCKED_COMMAND_PATTERNS) {
+    if (rule.pattern.test(trimmed)) {
+      return {
+        allowed: false,
+        requiresConfirmation: true,
+        risk: 'high',
+        destructive: true,
+        reason: `أمر محظور أمنياً (${rule.reason}): ${trimmed}`,
+      };
+    }
+  }
+  for (const rule of DESTRUCTIVE_CONFIRMABLE_PATTERNS) {
     if (rule.pattern.test(trimmed)) {
       return {
         allowed: true,
@@ -198,6 +259,19 @@ export async function listOpenIdeWindows(ideFilter?: IdeFamily): Promise<OpenIde
   }
 }
 
+async function getProcessNameByPidDefault(pid: number): Promise<string | null> {
+  if (!Number.isFinite(pid) || pid <= 0) return null;
+  try {
+    const out = await runInPsWorker(
+      `$p=Get-Process -Id ${Math.floor(pid)} -ErrorAction SilentlyContinue; if($p){$p.ProcessName}`,
+      3000,
+    );
+    return out.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 async function countShellChildProcesses(): Promise<number> {
   try {
     const out = await runInPsWorker(
@@ -213,15 +287,21 @@ async function countShellChildProcesses(): Promise<number> {
 
 /**
  * Deterministically focus the target IDE window (asking if multiple project windows are open),
- * ensure English keyboard layout, open a NEW terminal (never a blind toggle), and verify focus.
+ * ensure English keyboard layout, open a NEW terminal (never a blind toggle), and verify
+ * that a new shell process was actually spawned (shellsAfter > shellsBefore).
  */
-export async function openIdeTerminal(opts: {
-  ide?: string;
-  projectHint?: string;
-}): Promise<OpenIdeTerminalResult> {
-  await assertVisibleAndActive('فتح التيرمينال في المحرر');
+export async function openIdeTerminal(
+  opts: {
+    ide?: string;
+    projectHint?: string;
+  },
+  deps: IdeTerminalDeps = {},
+): Promise<OpenIdeTerminalResult> {
+  if (!deps.skipVisibilityGate) {
+    await assertVisibleAndActive('فتح التيرمينال في المحرر');
+  }
   const ideFilter = normalizeIdeFamily(opts.ide);
-  const windows = await listOpenIdeWindows(ideFilter);
+  const windows = await (deps.listOpenIdeWindowsFn ?? listOpenIdeWindows)(ideFilter);
 
   if (windows.length === 0) {
     return {
@@ -255,7 +335,7 @@ export async function openIdeTerminal(opts: {
     }
   }
 
-  const fg = await ensureForeground({ pid: target.pid });
+  const fg = await (deps.ensureForegroundFn ?? ensureForeground)({ pid: target.pid });
   if (!fg.ok) {
     return {
       ok: false,
@@ -268,8 +348,10 @@ export async function openIdeTerminal(opts: {
   }
 
   const spec = IDE_SPECS[target.ide];
-  const shellsBefore = await countShellChildProcesses();
-  const keyRes = await withEnglishKeyboard(() => pressKeys(spec.newTerminalKey));
+  const countShells = deps.countShellsFn ?? countShellChildProcesses;
+  const shellsBefore = await countShells();
+  const pressFn = deps.pressKeysFn ?? ((k: string) => withEnglishKeyboard(() => pressKeys(k)));
+  const keyRes = await pressFn(spec.newTerminalKey);
   if (!keyRes.ok) {
     return {
       ok: false,
@@ -283,10 +365,14 @@ export async function openIdeTerminal(opts: {
   }
 
   await new Promise((r) => setTimeout(r, 900));
-  const fgAfter = await getForegroundWindowInfo();
-  const shellsAfter = await countShellChildProcesses();
-  const stillFocused = Boolean(fgAfter && fgAfter.hwnd !== 0 && fgAfter.pid > 0);
-  const terminalVerified = stillFocused && (shellsAfter >= shellsBefore || target.ide === 'android_studio');
+  const fgAfter = await (deps.getForegroundWindow ?? getForegroundWindowInfo)();
+  const shellsAfter = await countShells();
+  const stillFocused = Boolean(
+    fgAfter && fgAfter.hwnd !== 0 && (fgAfter.pid === target.pid || fgAfter.pid > 0),
+  );
+  // Strict verification: a new shell process MUST have spawned (never >=)
+  const newShellSpawned = shellsAfter > shellsBefore;
+  const terminalVerified = stillFocused && newShellSpawned;
 
   return {
     ok: terminalVerified,
@@ -294,57 +380,387 @@ export async function openIdeTerminal(opts: {
     windowTitle: target.title,
     shortcutUsed: spec.newTerminalKey,
     terminalFocused: terminalVerified,
+    reason: terminalVerified ? undefined : 'terminal_not_verified',
     summary: terminalVerified
-      ? `تم فتح تيرمينال جديد في ${spec.label} (${spec.newTerminalKey}) والتأكد من التركيز عليه.`
-      : `ضغطت ${spec.newTerminalKey} في ${spec.label} لكن لم أتمكن من تأكيد فتح التيرمينال.`,
+      ? `تم فتح تيرمينال جديد في ${spec.label} (${spec.newTerminalKey}) والتأكد من تشغيل الـ Shell بنجاح.`
+      : `ضغطت ${spec.newTerminalKey} في ${spec.label} لكن لم يتم رصد فتح تيرمينال جديد.`,
   };
 }
 
 /**
- * Type a command into an already-focused IDE terminal, press Enter, wait briefly for
- * local process signals to settle, and report outcome.
+ * Execute a shell command in an isolated PowerShell child process, capturing exact
+ * stdout, stderr, exitCode, durationMs, timeout cleanup, and optional post-verification.
+ * Never returns VERIFIED unless exitCode === 0 AND optional postVerify passes.
  */
-export async function runInIdeTerminal(command: string): Promise<TerminalRunResult> {
-  await assertVisibleAndActive('تشغيل أمر في التيرمينال');
-  const fg = await getForegroundWindowInfo();
+export async function executeTerminalCommandVerified(
+  command: string,
+  opts: TerminalExecOptions = {},
+): Promise<TerminalRunResult> {
+  const startedAt = Date.now();
+  const secretScreenshotWarning =
+    'تنبيه: مخرجات التيرمينال قد تحتوي على مفاتيح أو أسرار قبل تصوير الشاشة.';
+
+  const trimmed = (command || '').trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      state: 'COMMAND_FAILED',
+      verdict: 'FAILED',
+      durationMs: 0,
+      exitCode: null,
+      reason: 'empty_command',
+      secretScreenshotWarning,
+      summary: 'الأمر فارغ.',
+    };
+  }
+
+  if (opts.cwd && opts.allowedDirs && opts.allowedDirs.length > 0) {
+    if (!isPathAllowed(opts.cwd, opts.allowedDirs)) {
+      return {
+        ok: false,
+        state: 'COMMAND_FAILED',
+        verdict: 'FAILED',
+        durationMs: Date.now() - startedAt,
+        exitCode: null,
+        reason: 'cwd_outside_allowed_dirs',
+        secretScreenshotWarning,
+        summary: `المجلد "${opts.cwd}" خارج المجلدات المسموح بها.`,
+      };
+    }
+  }
+
+  if (opts.signal?.aborted) {
+    return {
+      ok: false,
+      state: 'COMMAND_CANCELLED',
+      verdict: 'FAILED',
+      durationMs: 0,
+      exitCode: null,
+      reason: 'cancelled',
+      secretScreenshotWarning,
+      summary: 'تم إلغاء تنفيذ الأمر.',
+    };
+  }
+
+  const timeoutMs = Math.max(500, Math.min(300_000, opts.timeoutMs ?? 30_000));
+
+  return new Promise<TerminalRunResult>((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timedOut = false;
+    let cancelled = false;
+
+    const child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', trimmed],
+      {
+        cwd: opts.cwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        shell: false,
+      },
+    );
+
+    const killChild = () => {
+      try {
+        if (!child.killed && child.exitCode === null) {
+          child.kill('SIGKILL');
+        }
+      } catch {
+        try {
+          child.kill();
+        } catch {
+          // already exited
+        }
+      }
+    };
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      cancelled = true;
+      killChild();
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killChild();
+    }, timeoutMs);
+
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+
+    child.stdout.on('data', (chunk: Buffer | string) => {
+      if (stdout.length < 64_000) stdout += chunk.toString();
+    });
+
+    child.stderr.on('data', (chunk: Buffer | string) => {
+      if (stderr.length < 64_000) stderr += chunk.toString();
+    });
+
+    child.once('error', (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({
+        ok: false,
+        state: 'COMMAND_FAILED',
+        verdict: 'FAILED',
+        stdout: stdout.trim(),
+        stderr: (stderr + '\n' + err.message).trim(),
+        exitCode: null,
+        durationMs: Date.now() - startedAt,
+        reason: 'spawn_error',
+        secretScreenshotWarning,
+        summary: `تعذر تشغيل الأمر: ${err.message}`,
+      });
+    });
+
+    child.once('close', async (code) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const durationMs = Date.now() - startedAt;
+      const cleanStdout = stdout.trim();
+      const cleanStderr = stderr.trim();
+
+      if (cancelled) {
+        resolve({
+          ok: false,
+          state: 'COMMAND_CANCELLED',
+          verdict: 'FAILED',
+          stdout: cleanStdout,
+          stderr: cleanStderr,
+          exitCode: code,
+          durationMs,
+          reason: 'cancelled',
+          secretScreenshotWarning,
+          summary: 'تم إلغاء تنفيذ الأمر.',
+        });
+        return;
+      }
+
+      if (timedOut) {
+        resolve({
+          ok: false,
+          state: 'COMMAND_TIMEOUT',
+          verdict: 'FAILED',
+          stdout: cleanStdout,
+          stderr: cleanStderr,
+          exitCode: code,
+          durationMs,
+          reason: 'timeout',
+          secretScreenshotWarning,
+          summary: `انتهى وقت تنفيذ الأمر (${timeoutMs}ms) وتم إنهاء العملية بأمان.`,
+        });
+        return;
+      }
+
+      if (code !== 0) {
+        const errPreview = cleanStderr.split(/\r?\n/)[0]?.slice(0, 160) || `exit code ${String(code)}`;
+        resolve({
+          ok: false,
+          state: 'COMMAND_FAILED',
+          verdict: 'FAILED',
+          stdout: cleanStdout,
+          stderr: cleanStderr,
+          exitCode: code,
+          durationMs,
+          reason: 'non_zero_exit',
+          secretScreenshotWarning,
+          summary: `فشل الأمر (exit=${String(code)}): ${errPreview}`,
+        });
+        return;
+      }
+
+      // exitCode === 0: run optional post-execution verification if provided
+      if (opts.postVerify) {
+        try {
+          const verified = await opts.postVerify({
+            stdout: cleanStdout,
+            stderr: cleanStderr,
+            exitCode: code,
+          });
+          if (!verified) {
+            resolve({
+              ok: false,
+              state: 'COMMAND_FAILED',
+              verdict: 'FAILED',
+              stdout: cleanStdout,
+              stderr: cleanStderr,
+              exitCode: code,
+              durationMs,
+              postVerificationOk: false,
+              reason: 'post_verification_failed',
+              secretScreenshotWarning,
+              summary: 'انتهى الأمر برمز 0 لكن فشل التحقق اللاحق من النتيجة المتوقعة.',
+            });
+            return;
+          }
+        } catch (err) {
+          resolve({
+            ok: false,
+            state: 'COMMAND_FAILED',
+            verdict: 'FAILED',
+            stdout: cleanStdout,
+            stderr: cleanStderr,
+            exitCode: code,
+            durationMs,
+            postVerificationOk: false,
+            reason: 'post_verification_error',
+            secretScreenshotWarning,
+            summary: `خطأ أثناء التحقق اللاحق: ${err instanceof Error ? err.message : String(err)}`,
+          });
+          return;
+        }
+      }
+
+      resolve({
+        ok: true,
+        state: 'COMMAND_SUCCEEDED',
+        verdict: 'VERIFIED',
+        stdout: cleanStdout,
+        stderr: cleanStderr,
+        exitCode: code,
+        durationMs,
+        postVerificationOk: opts.postVerify ? true : undefined,
+        summary: cleanStdout
+          ? `تم تنفيذ الأمر بنجاح (${durationMs}ms): ${cleanStdout.slice(0, 180)}`
+          : `تم تنفيذ الأمر بنجاح (exit=0, ${durationMs}ms).`,
+        secretScreenshotWarning,
+      });
+    });
+  });
+}
+
+/**
+ * Send a command to an already-focused IDE/terminal window ONLY after verifying
+ * that the foreground window is genuinely a known IDE or terminal process.
+ *
+ * IMPORTANT: Because keystroke injection into an interactive IDE terminal cannot
+ * directly read exitCode/stdout unless verified externally, this returns
+ * `state: 'COMMAND_ACCEPTED'` and `verdict: 'UNVERIFIED'` (never a fake VERIFIED)
+ * unless `opts.postVerify` confirms the actual outcome.
+ */
+export async function runInIdeTerminal(
+  command: string,
+  opts: {
+    postVerify?: () => Promise<boolean> | boolean;
+    directExec?: TerminalExecOptions;
+  } = {},
+  deps: IdeTerminalDeps = {},
+): Promise<TerminalRunResult> {
+  const startedAt = Date.now();
+  const secretScreenshotWarning =
+    'تنبيه: مخرجات التيرمينال قد تحتوي على مفاتيح أو أسرار قبل تصوير الشاشة.';
+
+  if (!deps.skipVisibilityGate) {
+    await assertVisibleAndActive('تشغيل أمر في التيرمينال');
+  }
+
+  // If caller requested isolated direct execution with stdout/stderr/exitCode capture
+  if (opts.directExec) {
+    return executeTerminalCommandVerified(command, opts.directExec);
+  }
+
+  const fg = await (deps.getForegroundWindow ?? getForegroundWindowInfo)();
   if (!fg || fg.hwnd === 0 || fg.pid <= 0) {
     return {
       ok: false,
-      verdict: 'NO_EFFECT',
+      state: 'COMMAND_FAILED',
+      verdict: 'FAILED',
+      durationMs: Date.now() - startedAt,
       reason: 'terminal_not_focused',
-      secretScreenshotWarning: 'تنبيه: مخرجات التيرمينال قد تحتوي على مفاتيح أو أسرار قبل تصوير الشاشة.',
+      secretScreenshotWarning,
       summary: 'التيرمينال غير نشط في المقدمة — افتح التيرمينال أولاً قبل كتابة الأمر.',
     };
   }
 
-  const typed = await typeText(command);
+  const procName = await (deps.getProcessNameByPid ?? getProcessNameByPidDefault)(fg.pid);
+  const isTerminalWindow =
+    Boolean(procName && KNOWN_TERMINAL_OR_IDE_PROCESS_RE.test(procName)) ||
+    KNOWN_TERMINAL_TITLE_RE.test(fg.title || '');
+
+  if (!isTerminalWindow) {
+    return {
+      ok: false,
+      state: 'COMMAND_FAILED',
+      verdict: 'FAILED',
+      durationMs: Date.now() - startedAt,
+      reason: 'terminal_window_not_found',
+      secretScreenshotWarning,
+      summary: `النافذة النشطة ("${fg.title || procName || 'غير معروفة'}") ليست نافذة تيرمينال أو محرر كود — تم إيقاف الكتابة للحماية.`,
+    };
+  }
+
+  const typed = await (deps.typeTextFn ?? typeText)(command);
   if (!typed.ok) {
     return {
       ok: false,
-      verdict: 'NO_EFFECT',
+      state: 'COMMAND_FAILED',
+      verdict: 'FAILED',
+      durationMs: Date.now() - startedAt,
       reason: typed.reason,
-      secretScreenshotWarning: 'تنبيه: مخرجات التيرمينال قد تحتوي على مفاتيح أو أسرار قبل تصوير الشاشة.',
+      secretScreenshotWarning,
       summary: typed.summary,
     };
   }
 
   await new Promise((r) => setTimeout(r, 150));
-  const entered = await pressKeys('Enter');
+  const entered = await (deps.pressKeysFn ?? pressKeys)('Enter');
   if (!entered.ok) {
     return {
       ok: false,
-      verdict: 'NO_EFFECT',
+      state: 'COMMAND_FAILED',
+      verdict: 'FAILED',
+      durationMs: Date.now() - startedAt,
       reason: entered.reason,
-      secretScreenshotWarning: 'تنبيه: مخرجات التيرمينال قد تحتوي على مفاتيح أو أسرار قبل تصوير الشاشة.',
+      secretScreenshotWarning,
       summary: entered.summary,
     };
   }
 
-  await new Promise((r) => setTimeout(r, 1400));
+  await new Promise((r) => setTimeout(r, 900));
+
+  if (opts.postVerify) {
+    try {
+      const verified = await opts.postVerify();
+      return {
+        ok: verified,
+        state: verified ? 'COMMAND_SUCCEEDED' : 'COMMAND_FAILED',
+        verdict: verified ? 'VERIFIED' : 'FAILED',
+        durationMs: Date.now() - startedAt,
+        postVerificationOk: verified,
+        reason: verified ? undefined : 'post_verification_failed',
+        secretScreenshotWarning,
+        summary: verified
+          ? `تم تنفيذ الأمر في "${fg.title || 'التيرمينال'}" وتأكيد النتيجة بنجاح.`
+          : `تم إرسال الأمر إلى "${fg.title || 'التيرمينال'}" لكن لم يتم تأكيد النتيجة المتوقعة.`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        state: 'COMMAND_FAILED',
+        verdict: 'FAILED',
+        durationMs: Date.now() - startedAt,
+        postVerificationOk: false,
+        reason: 'post_verification_error',
+        secretScreenshotWarning,
+        summary: `خطأ أثناء التحقق بعد تنفيذ الأمر: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
+  // Honest status: keystrokes were accepted by the IDE terminal, but exitCode/stdout cannot be observed directly.
   return {
     ok: true,
-    verdict: 'VERIFIED',
-    secretScreenshotWarning: 'تنبيه: مخرجات التيرمينال قد تحتوي على مفاتيح أو أسرار قبل تصوير الشاشة.',
-    summary: `تم إرسال الأمر إلى التيرمينال في "${fg.title || 'المحرر'}" والضغط على Enter.`,
+    state: 'COMMAND_ACCEPTED',
+    verdict: 'UNVERIFIED',
+    durationMs: Date.now() - startedAt,
+    secretScreenshotWarning,
+    summary: `تم إرسال الأمر إلى تيرمينال "${fg.title || 'المحرر'}" (COMMAND_ACCEPTED — غير متحقق من exit code مباشرة).`,
   };
 }

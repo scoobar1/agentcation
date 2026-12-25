@@ -1,4 +1,4 @@
-import { setPathsAdapter, type EngineAdapters, type GatewayErrorCode } from './adapters';
+import { setPathsAdapter, type EngineAdapters, type GatewayErrorCode, type GatewayPlanTask } from './adapters';
 import { AppIndexService } from './appIndex';
 import { openWebUrl, realDeps } from './appLauncher';
 import { setAppLogger } from './appLogger';
@@ -8,10 +8,19 @@ import { parseCommand } from './commandParser';
 import { runCommandPipeline, type PipelineRunOptions } from './commandPipeline';
 import { restartAndroidEmulator, startAndroidEmulatorVerified } from './emulatorTools';
 import {
+  getRetryPolicyForTool,
+  type TaskLifecycleState,
+} from './executionTruth';
+import {
   classifyTerminalCommandSafety,
   openIdeTerminal,
   runInIdeTerminal,
 } from './ideTerminal';
+import {
+  buildInputFieldDepsFromAdapters,
+  searchInAppVerified,
+  typeIntoFieldVerified,
+} from './inputFieldEngine';
 import { findProject, openCursor } from './localTools';
 import { LearnedGuidesService } from './learnedGuides';
 import { LocationMemoryService } from './locationMemory';
@@ -20,7 +29,12 @@ import { ProceduralMemoryService } from './proceduralMemory';
 import { openProjectInEditor } from './projectIndex';
 import { stopPsWorker } from './psWorker';
 import { startMenuSearch } from './startMenuSearch';
-import { isActionIdempotent } from './stepVerifier';
+import {
+  evaluateStepVerification,
+  isActionIdempotent,
+  type StepSnapshot,
+} from './stepVerifier';
+import { createCorrelationId, emitStructuredLog } from './structuredLogger';
 import { executeTaskPlan, type StepEvent } from './taskExecutor';
 import type { Task } from './taskPlanner';
 import { pressKeys, typeText } from './typingTools';
@@ -55,6 +69,7 @@ export interface StepOutcomeView {
 }
 
 export type EngineEvent =
+  | { type: 'lifecycle'; id: string; state: TaskLifecycleState; detail?: string }
   | { type: 'arming'; id: string; remainingMs: number }
   | { type: 'plan'; id: string; tasks: TaskView[] }
   | {
@@ -69,7 +84,7 @@ export type EngineEvent =
       outcome?: StepOutcomeView;
     }
   | { type: 'question'; id: string; text: string; options: string[] }
-  | { type: 'needs_confirmation'; id: string; action: string; risk: 'low' | 'high' }
+  | { type: 'needs_confirmation'; id: string; action: string; risk: 'low' | 'high'; expiresAt?: number }
   | { type: 'describe_result'; id: string; text: string; thumbnailDataUrl?: string }
   | { type: 'result'; id: string; ok: boolean; summary: string };
 
@@ -234,8 +249,66 @@ export function createDevuseEngine(
         controller,
       };
       activeRun = run;
+      const correlationId = createCorrelationId('cmd');
+      const taskStartedAt = Date.now();
       const priorCommands = [...(sessionHistory.get(input.sessionId) ?? [])];
       recordSessionCommand(input.sessionId, input.text);
+
+      const emitLifecycle = (state: TaskLifecycleState, detail?: string) => {
+        queue.push({ type: 'lifecycle', id: input.id, state, ...(detail ? { detail } : {}) });
+      };
+
+      const requestUserConfirmation = async (
+        action: string,
+        risk: 'low' | 'high',
+        timeoutMs = 60_000,
+      ): Promise<boolean> => {
+        emitLifecycle('WAITING', action);
+        emitStructuredLog({
+          event: 'USER_INTERVENTION_REQUIRED',
+          taskId: input.id,
+          correlationId,
+          status: 'needs_confirmation',
+          meta: { risk, isRemote: input.isRemote === true },
+        });
+        if (!input.isRemote && adapters.confirm) {
+          const approved = await adapters.confirm.confirmHighRisk(action, risk);
+          emitLifecycle('RUNNING');
+          return approved;
+        }
+        const expiresAt = Date.now() + timeoutMs;
+        queue.push({
+          type: 'needs_confirmation',
+          id: input.id,
+          action,
+          risk,
+          expiresAt,
+        });
+        const approved = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const done = (val: boolean) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            run.pendingConfirm = undefined;
+            resolve(val);
+          };
+          const timer = setTimeout(() => done(false), timeoutMs);
+          run.pendingConfirm = done;
+          controller.signal.addEventListener('abort', () => done(false), { once: true });
+        });
+        emitLifecycle('RUNNING');
+        return approved;
+      };
+
+      emitLifecycle('QUEUED');
+      emitStructuredLog({
+        event: 'TASK_STARTED',
+        taskId: input.id,
+        correlationId,
+        status: 'started',
+        meta: { isRemote: input.isRemote === true, sessionId: input.sessionId },
+      });
 
       void (async () => {
         try {
@@ -886,23 +959,37 @@ export function createDevuseEngine(
                 return;
               }
               // CRITICAL: Chain tasks strictly in order (t1 -> t2 -> t3...) unless explicit dependsOn is provided.
-              // Without this, executeTaskPlan would launch independent tasks in parallel via Promise.all!
-              const gwTasks: Task[] = validated.tasks.map((t, idx) => ({
-                id: t.id,
-                tool: t.tool as Task['tool'],
-                label: String(t.args.target ?? t.args.project ?? t.args.query ?? t.args.url ?? t.tool),
-                args: t.args,
-                timeoutMs: t.timeoutMs ?? 25_000,
-                dependsOn:
-                  t.dependsOn && t.dependsOn.length > 0
-                    ? t.dependsOn
-                    : idx > 0
-                      ? [validated.tasks[idx - 1].id]
-                      : [],
-                successCheck: { kind: 'none' },
-                maxAttempts: 1,
-                onFail: t.onFail === 'continue' ? 'skip' : 'retry_alt',
-              }));
+              // Apply tool-specific retry policy instead of hardcoded maxAttempts: 1.
+              emitLifecycle('PLANNING');
+              emitStructuredLog({
+                event: 'PLAN_VALIDATED',
+                taskId: input.id,
+                correlationId,
+                status: 'ok',
+                meta: { taskCount: validated.tasks.length, fromRecipe: usedProceduralRecipe },
+              });
+              const expectationsById: Record<string, string | undefined> = {};
+              const gwTasks: Task[] = validated.tasks.map((t, idx) => {
+                expectationsById[t.id] = t.expect;
+                const retryPolicy = getRetryPolicyForTool(t.tool);
+                return {
+                  id: t.id,
+                  tool: t.tool as Task['tool'],
+                  label: String(t.args.target ?? t.args.project ?? t.args.query ?? t.args.url ?? t.tool),
+                  args: t.args,
+                  timeoutMs: t.timeoutMs ?? 25_000,
+                  dependsOn:
+                    t.dependsOn && t.dependsOn.length > 0
+                      ? t.dependsOn
+                      : idx > 0
+                        ? [validated.tasks[idx - 1].id]
+                        : [],
+                  successCheck: { kind: 'none' },
+                  maxAttempts: t.onFail === 'stop' ? 1 : retryPolicy.maxAttempts,
+                  onFail: t.onFail === 'continue' ? 'skip' : 'retry_alt',
+                };
+              });
+              emitLifecycle('RUNNING');
               queue.push({
                 type: 'plan',
                 id: input.id,
@@ -986,23 +1073,49 @@ export function createDevuseEngine(
                       typeof uiaHit.xNorm === 'number' &&
                       typeof uiaHit.yNorm === 'number'
                     ) {
-                      const beforeTitleUia = (await getForegroundWindowInfo().catch(() => null))?.title ?? '';
+                      const beforeFgUia = await getForegroundWindowInfo().catch(() => null);
+                      const beforeImgUia = await adapters.capture.capturePrimaryScreenDataUrl().catch(() => undefined);
                       const uiaClick = await adapters.clickAt(uiaHit.xNorm, uiaHit.yNorm, clickType);
                       if (uiaClick.ok) {
                         await new Promise((r) => setTimeout(r, 900));
-                        const afterTitleUia = (await getForegroundWindowInfo().catch(() => null))?.title ?? '';
-                        return {
-                          ok: true,
-                          strategyUsed: `uia_click:${clickType}`,
-                          route: 'index',
-                          detail: `تم الضغط بدقة UIA على "${uiaHit.label ?? targetText}" ✅.`,
-                          outcome: {
-                            launched: true,
-                            foreground: true,
-                            ready: Boolean(afterTitleUia !== beforeTitleUia || uiaHit.found),
-                            strategy: 'uia_click',
-                          },
+                        const afterFgUia = await getForegroundWindowInfo().catch(() => null);
+                        const afterImgUia = await adapters.capture.capturePrimaryScreenDataUrl().catch(() => undefined);
+                        const uiaBeforeSnap: StepSnapshot = {
+                          timestamp: Date.now() - 900,
+                          foregroundTitle: beforeFgUia?.title ?? '',
+                          foregroundPid: beforeFgUia?.pid ?? 0,
+                          foregroundHwnd: beforeFgUia?.hwnd ?? 0,
+                          screenshotDataUrl: beforeImgUia,
                         };
+                        const uiaAfterSnap: StepSnapshot = {
+                          timestamp: Date.now(),
+                          foregroundTitle: afterFgUia?.title ?? '',
+                          foregroundPid: afterFgUia?.pid ?? 0,
+                          foregroundHwnd: afterFgUia?.hwnd ?? 0,
+                          screenshotDataUrl: afterImgUia,
+                        };
+                        const uiaVer = evaluateStepVerification(uiaBeforeSnap, uiaAfterSnap, {
+                          kind: 'screen_changed',
+                          targetHint: targetText,
+                        });
+                        if (uiaVer.verdict === 'VERIFIED') {
+                          return {
+                            ok: true,
+                            verdict: 'VERIFIED' as const,
+                            beforeSnapshot: uiaBeforeSnap,
+                            afterSnapshot: uiaAfterSnap,
+                            strategyUsed: `uia_click:${clickType}`,
+                            route: 'index',
+                            detail: `تم الضغط بدقة UIA على "${uiaHit.label ?? targetText}" وتم التحقق من التغيير ✅.`,
+                            outcome: {
+                              launched: true,
+                              foreground: true,
+                              ready: true,
+                              strategy: 'uia_click',
+                            },
+                          };
+                        }
+                        // UIA click produced NO_EFFECT -> fall through to vision locate instead of fake success
                       }
                     }
                     // Loading-aware retry loop with auto-scroll discovery:
@@ -1126,7 +1239,14 @@ export function createDevuseEngine(
                         }
                       }
 
-                      const beforeTitle = (await getForegroundWindowInfo().catch(() => null))?.title ?? '';
+                      const beforeFg = await getForegroundWindowInfo().catch(() => null);
+                      const beforeSnap: StepSnapshot = {
+                        timestamp: Date.now(),
+                        foregroundTitle: beforeFg?.title ?? '',
+                        foregroundPid: beforeFg?.pid ?? 0,
+                        foregroundHwnd: beforeFg?.hwnd ?? 0,
+                        screenshotDataUrl: img,
+                      };
                       const clickRes = await adapters.clickAt(
                         targetX,
                         targetY,
@@ -1135,6 +1255,7 @@ export function createDevuseEngine(
                       if (!clickRes.ok) {
                         return {
                           ok: false,
+                          verdict: 'FAILED' as const,
                           strategyUsed: `click_on_screen:${clickType}`,
                           route: 'vlm',
                           detail: clickRes.reason || 'تعذر الضغط بالماوس.',
@@ -1147,21 +1268,27 @@ export function createDevuseEngine(
                         };
                       }
 
-                      // Post-click verification: wait briefly and check whether the window title or screen
-                      // actually changed. If not, retry clicking once more (double-click) so stubborn items open.
+                      // Post-click verification using unified evaluateStepVerification:
+                      // If NO_EFFECT, retry double-clicking at the REFINED (targetX, targetY) coordinates!
                       let verifiedChanged = false;
                       let retriedClick = false;
+                      let afterSnap: StepSnapshot | undefined;
                       if (!controller.signal.aborted) {
                         await new Promise((r) => setTimeout(r, 1300));
-                        const afterTitle = (await getForegroundWindowInfo().catch(() => null))?.title ?? '';
+                        const afterFg = await getForegroundWindowInfo().catch(() => null);
                         const afterImg = await adapters.capture.capturePrimaryScreenDataUrl().catch(() => undefined);
-                        const titleChanged = Boolean(afterTitle && afterTitle !== beforeTitle);
-                        const screenChanged = Boolean(
-                          afterImg &&
-                            (Math.abs(afterImg.length - img.length) > 1200 ||
-                              afterImg.slice(64, 400) !== img.slice(64, 400)),
-                        );
-                        verifiedChanged = titleChanged || screenChanged;
+                        afterSnap = {
+                          timestamp: Date.now(),
+                          foregroundTitle: afterFg?.title ?? '',
+                          foregroundPid: afterFg?.pid ?? 0,
+                          foregroundHwnd: afterFg?.hwnd ?? 0,
+                          screenshotDataUrl: afterImg,
+                        };
+                        const v1 = evaluateStepVerification(beforeSnap, afterSnap, {
+                          kind: 'screen_changed',
+                          targetHint: targetText,
+                        });
+                        verifiedChanged = v1.verdict === 'VERIFIED';
 
                         if (!verifiedChanged && !controller.signal.aborted) {
                           retriedClick = true;
@@ -1175,29 +1302,38 @@ export function createDevuseEngine(
                             elapsedMs: Date.now() - stepStart,
                             strategy: 'click_retry_verify',
                           });
-                          await adapters.clickAt(loc.target.xNorm, loc.target.yNorm, 'double');
+                          // Use refined (targetX, targetY) from zoomed crop instead of raw coordinates
+                          await adapters.clickAt(targetX, targetY, 'double');
                           await new Promise((r) => setTimeout(r, 1400));
-                          const afterTitle2 = (await getForegroundWindowInfo().catch(() => null))?.title ?? '';
+                          const afterFg2 = await getForegroundWindowInfo().catch(() => null);
                           const afterImg2 = await adapters.capture.capturePrimaryScreenDataUrl().catch(() => undefined);
-                          verifiedChanged =
-                            Boolean(afterTitle2 && afterTitle2 !== beforeTitle) ||
-                            Boolean(
-                              afterImg2 &&
-                                (Math.abs(afterImg2.length - img.length) > 1200 ||
-                                  afterImg2.slice(64, 400) !== img.slice(64, 400)),
-                            );
+                          afterSnap = {
+                            timestamp: Date.now(),
+                            foregroundTitle: afterFg2?.title ?? '',
+                            foregroundPid: afterFg2?.pid ?? 0,
+                            foregroundHwnd: afterFg2?.hwnd ?? 0,
+                            screenshotDataUrl: afterImg2,
+                          };
+                          const v2 = evaluateStepVerification(beforeSnap, afterSnap, {
+                            kind: 'screen_changed',
+                            targetHint: targetText,
+                          });
+                          verifiedChanged = v2.verdict === 'VERIFIED';
                         }
                       }
 
                       return {
                         ok: true,
+                        verdict: verifiedChanged ? ('VERIFIED' as const) : ('UNVERIFIED' as const),
+                        beforeSnapshot: beforeSnap,
+                        afterSnapshot: afterSnap,
                         strategyUsed: `click_on_screen:${clickType}`,
                         route: 'vlm',
                         detail: verifiedChanged
                           ? retriedClick
                             ? `ضغطت مرة تانية على "${loc.target.label}" وتأكدت إنه فتح فعلاً ✅.`
                             : `تم الضغط على "${loc.target.label}" وتأكدت إنه فتح فعلاً ✅.`
-                          : `ضغطت مرتين على "${loc.target.label}" — راجع الصورة لو محتاج خطوة تانية.`,
+                          : `ضغطت مرتين على "${loc.target.label}" — لم يُرصد تغيير مؤكد بعد.`,
                         outcome: {
                           launched: true,
                           foreground: true,
@@ -1263,43 +1399,41 @@ export function createDevuseEngine(
                   if (toolName === 'in_app_search') {
                     const query = String(task.args.query ?? '').trim();
                     const shortcut =
-                      task.args.shortcut === 'ctrl+k' || task.args.shortcut === 'ctrl+f'
+                      task.args.shortcut === 'ctrl+k' ||
+                      task.args.shortcut === 'ctrl+f' ||
+                      task.args.shortcut === 'ctrl+p'
                         ? task.args.shortcut
-                        : 'ctrl+p';
-                    const p1 = await pressKeys(shortcut);
-                    if (!p1.ok) {
-                      return {
-                        ok: false,
-                        strategyUsed: 'in_app_search',
-                        route: 'index',
-                        reason: p1.reason,
-                        detail: p1.summary,
-                      };
-                    }
-                    await new Promise((r) => setTimeout(r, 450));
-                    const tr = await typeText(query);
-                    if (!tr.ok) {
-                      return {
-                        ok: false,
-                        strategyUsed: 'in_app_search',
-                        route: 'index',
-                        reason: tr.reason,
-                        detail: tr.summary,
-                      };
-                    }
-                    await new Promise((r) => setTimeout(r, 450));
-                    const ent = await pressKeys('Enter');
+                        : undefined;
+                    const inputDeps = buildInputFieldDepsFromAdapters(
+                      settings?.visionConsentGranted ? adapters : { ...adapters, model: undefined, capture: undefined },
+                      settings?.language ?? 'ar',
+                      adapters.clientVersion ?? '0.3.0',
+                    );
+                    const sr = await searchInAppVerified(
+                      {
+                        query,
+                        shortcut,
+                        preferVisualIcon:
+                          typeof task.args.preferVisualIcon === 'boolean'
+                            ? task.args.preferVisualIcon
+                            : !shortcut,
+                        locale: settings?.language ?? 'ar',
+                        clientVersion: adapters.clientVersion ?? '0.3.0',
+                        signal: controller.signal,
+                      },
+                      inputDeps,
+                    );
                     return {
-                      ok: ent.ok,
-                      strategyUsed: `in_app_search:${shortcut}`,
-                      route: 'index',
-                      detail: ent.ok
-                        ? `تم البحث السريع داخل التطبيق عن "${query}" وفتحه.`
-                        : ent.summary,
+                      ok: sr.ok,
+                      verdict: sr.verdict,
+                      strategyUsed: `in_app_search:${sr.method}`,
+                      route: sr.method === 'vision_search_icon' ? 'vlm' : 'index',
+                      detail: sr.summary,
+                      reason: sr.reason,
                       outcome: {
-                        launched: ent.ok,
-                        foreground: ent.ok,
-                        ready: ent.ok,
+                        launched: sr.ok,
+                        foreground: sr.ok,
+                        ready: sr.verdict === 'VERIFIED',
                         strategy: 'in_app_search',
                       },
                     };
@@ -1334,27 +1468,68 @@ export function createDevuseEngine(
                   if (toolName === 'ask_in_app') {
                     const targetApp = String(task.args.targetApp ?? 'chatgpt');
                     const question = String(task.args.question ?? '');
+                    const readReply = task.args.readReply === true;
+                    const canUseVision =
+                      settings?.visionConsentGranted === true && !adapters.disableDescribeScreen;
+                    const inputDeps = buildInputFieldDepsFromAdapters(
+                      canUseVision ? adapters : { ...adapters, model: undefined, capture: undefined },
+                      settings?.language ?? 'ar',
+                      adapters.clientVersion ?? '0.3.0',
+                    );
                     const askRes = await askInApp(
-                      { targetApp, question, preferWeb: true },
+                      { targetApp, question, readReply, preferWeb: true, signal: controller.signal },
                       {
                         ...realAskInAppDeps,
+                        inputFieldDeps: inputDeps,
                         openUrl: async (url) => {
                           const w = await openWebUrl(url, opts.deps);
+                          if (w.ok && !hasTiling) {
+                            await new Promise((r) => setTimeout(r, 600));
+                            await maximizeWindow('chrome').catch(() => undefined);
+                          }
                           return { ok: w.ok };
                         },
-                        waitForStable: (ms) => new Promise((r) => setTimeout(r, Math.max(ms, 2200))),
+                        waitForStable: (ms) =>
+                          new Promise<void>((resolve) => {
+                            const timer = setTimeout(resolve, Math.max(ms, 1200));
+                            controller.signal.addEventListener(
+                              'abort',
+                              () => {
+                                clearTimeout(timer);
+                                resolve();
+                              },
+                              { once: true },
+                            );
+                          }),
+                        readReplyViaDescribe: async (appName) => {
+                          if (canUseVision && adapters.model?.describe && adapters.capture?.capturePrimaryScreenDataUrl) {
+                            const img = await adapters.capture.capturePrimaryScreenDataUrl().catch(() => undefined);
+                            if (img) {
+                              const d = await adapters.model.describe({
+                                taskType: 'describe',
+                                text: `اقرأ ولخّص آخر رد ظاهر من ${appName} على السؤال: "${question}" بدقة.`,
+                                imageDataUrl: img,
+                                locale: settings?.language ?? 'ar',
+                                clientVersion: adapters.clientVersion ?? '0.3.0',
+                              });
+                              if (d.ok) return { ok: true, summary: d.summary };
+                            }
+                          }
+                          return realAskInAppDeps.readReplyViaDescribe(appName);
+                        },
                       },
                     );
                     return {
                       ok: askRes.ok,
+                      verdict: askRes.verdict,
                       strategyUsed: `ask_in_app:${askRes.pathUsed}`,
-                      route: 'web',
+                      route: askRes.pathUsed === 'visual_verified_input' ? 'vlm' : 'web',
                       detail: askRes.summary,
                       reason: askRes.reason,
                       outcome: {
                         launched: askRes.ok,
                         foreground: askRes.ok,
-                        ready: askRes.ok,
+                        ready: askRes.verdict === 'VERIFIED',
                         strategy: 'ask_in_app',
                       },
                     };
@@ -1433,22 +1608,22 @@ export function createDevuseEngine(
                       };
                     }
                     if (safety.requiresConfirmation) {
-                      const approved = adapters.confirm
-                        ? await adapters.confirm.confirmHighRisk(safety.reason, safety.risk)
-                        : false;
+                      const approved = await requestUserConfirmation(safety.reason, safety.risk);
                       if (!approved) {
                         return {
                           ok: false,
+                          verdict: 'NEEDS_USER' as const,
                           strategyUsed: 'terminal_run',
                           route: 'terminal',
                           reason: 'confirmation_declined',
-                          detail: 'تم إلغاء تنفيذ أمر التيرمينال بناءً على قرارك.',
+                          detail: 'تم إلغاء تنفيذ أمر التيرمينال بناءً على قرارك أو انتهاء مهلة التأكيد.',
                         };
                       }
                     }
                     const runRes = await runInIdeTerminal(cmd);
                     return {
                       ok: runRes.ok,
+                      verdict: runRes.verdict,
                       strategyUsed: 'terminal_run',
                       route: 'terminal',
                       detail: runRes.summary,
@@ -1633,15 +1808,14 @@ export function createDevuseEngine(
                       };
                     }
                     if (/سلة\s+المهملات|recycle\s*bin|trash/i.test(toLabel)) {
-                      const approved = adapters.confirm
-                        ? await adapters.confirm.confirmHighRisk(
-                            `تأكيد سحب "${fromLabel}" إلى "${toLabel}"`,
-                            'high',
-                          )
-                        : false;
+                      const approved = await requestUserConfirmation(
+                        `تأكيد سحب "${fromLabel}" إلى "${toLabel}"`,
+                        'high',
+                      );
                       if (!approved) {
                         return {
                           ok: false,
+                          verdict: 'NEEDS_USER' as const,
                           strategyUsed: 'drag_on_screen',
                           route: 'vlm',
                           reason: 'confirmation_declined',
@@ -1751,17 +1925,40 @@ export function createDevuseEngine(
                     };
                   }
                   if (toolName === 'type_text') {
-                    await new Promise((r) => setTimeout(r, 450));
-                    const tr = await typeText(String(task.args.text ?? ''));
+                    await new Promise((r) => setTimeout(r, 350));
+                    const canUseVision =
+                      settings?.visionConsentGranted === true && !adapters.disableDescribeScreen;
+                    const inputDeps = buildInputFieldDepsFromAdapters(
+                      canUseVision ? adapters : { ...adapters, model: undefined, capture: undefined },
+                      settings?.language ?? 'ar',
+                      adapters.clientVersion ?? '0.3.0',
+                    );
+                    const tr = await typeIntoFieldVerified(
+                      {
+                        text: String(task.args.text ?? ''),
+                        fieldHint:
+                          typeof task.args.field === 'string' && task.args.field.trim()
+                            ? task.args.field.trim()
+                            : undefined,
+                        clearFirst: task.args.clearFirst === true,
+                        submit: task.args.submit === true,
+                        locale: settings?.language ?? 'ar',
+                        clientVersion: adapters.clientVersion ?? '0.3.0',
+                        signal: controller.signal,
+                      },
+                      inputDeps,
+                    );
                     return {
                       ok: tr.ok,
-                      strategyUsed: tr.mode ?? 'type_text',
-                      route: 'index',
+                      verdict: tr.verdict,
+                      strategyUsed: `type_text:${tr.verificationMethod ?? 'none'}`,
+                      route: tr.fieldFocusedVia === 'vision_click' ? 'vlm' : 'index',
                       detail: tr.summary,
+                      reason: tr.reason,
                       outcome: {
                         launched: tr.ok,
                         foreground: tr.reason !== 'no_foreground',
-                        ready: tr.ok,
+                        ready: tr.verdict === 'VERIFIED',
                         strategy: 'type_text',
                         reason: tr.reason,
                       },
@@ -1779,7 +1976,7 @@ export function createDevuseEngine(
                       detail: pr.summary,
                     };
                   }
-                  if (toolName === 'open_project' || toolName === 'open_cursor') {
+                  if (toolName === 'open_cursor') {
                     const projQuery = String(task.args.project ?? task.args.query ?? '');
                     const dirs = allowedProjectDirs.length > 0 ? allowedProjectDirs : undefined;
                     const found = findProject(projQuery, dirs);
@@ -1857,257 +2054,190 @@ export function createDevuseEngine(
               const taskResults = await executeTaskPlan(gwTasks, runGatewayTask, {
                 signal: controller.signal,
                 onEvent: (ev: StepEvent) => queue.push(mapStepEvent(input.id, ev)),
+                correlationId,
+                commandId: input.id,
+                expectations: expectationsById,
               });
 
               let allOk = taskResults.length > 0 && taskResults.every((r) => r.ok);
+              let allVerified =
+                allOk &&
+                taskResults.every(
+                  (r) => r.truthStatus === 'VERIFIED' || r.outcome?.ready === true,
+                );
               let finalSummary =
-                taskResults.map((r) => r.detail || r.strategyUsed).join(' · ') ||
-                (allOk ? 'Done.' : 'Failed.');
+                taskResults
+                  .map(
+                    (r) =>
+                      r.detail ||
+                      (r.reason === 'aborted' ? 'Cancelled by user.' : r.reason) ||
+                      (r.strategyUsed !== 'none' ? r.strategyUsed : ''),
+                  )
+                  .filter(Boolean)
+                  .join(' · ') ||
+                (allOk ? 'Done.' : controller.signal.aborted ? 'Cancelled by user.' : 'Failed.');
 
-              // Self-Healing Recovery Loop (max 1 recovery pass per command):
-              // If a step failed and vision consent is granted, inspect the live screenshot and ask
-              // Brain whether a 1..3-step recovery plan (dismiss popup, scroll, in_app_search, click tab)
-              // can unblock the goal, or abort with a clear errorSource diagnosis.
+              // Track the ACTUAL winning workflow for ProceduralMemory (never save a broken initial plan)
+              let winningTasks: GatewayPlanTask[] = validated.tasks;
+              let winningSource: 'initial' | 'recovered' | 'taught' | 'react' = 'initial';
+              let recoveryStepsUsed: GatewayPlanTask[] = [];
+              let abortedByExternalBlocker = false;
+              let lastDiagnosisImg: string | undefined;
+              let diagnosisAlreadySent = false;
+
+              // Recovery Policy Pipeline:
+              // 1) Identify Failure -> Collect Evidence -> Classify Failure -> Select Strategy
+              // 2) Self-Healing Recovery (recover, 1 pass)
+              // 3) Autonomous ReAct Loop (next_step, up to 4 turns, with real need_user handling)
+              // 4) Escalate to User ONCE (Screenshot-Ask-and-Learn, no duplicate describe_result)
+              // 5) Persist ONLY verified winning tasks into ProceduralMemory
+              const failedIdx = taskResults.findIndex((r) => !r.ok);
+              const failedTask = failedIdx >= 0 ? gwTasks[failedIdx] : gwTasks[gwTasks.length - 1];
+              const failedRes = failedIdx >= 0 ? taskResults[failedIdx] : taskResults[taskResults.length - 1];
+              const isNonRecoverableFailure =
+                failedRes?.reason === 'auth_required' ||
+                failedRes?.reason === 'external_error' ||
+                failedRes?.reason === 'confirmation_declined' ||
+                failedRes?.reason === 'blocked' ||
+                failedRes?.reason === 'aborted' ||
+                (failedTask ? !isActionIdempotent(String(failedTask.tool)) : false);
+
+              // Phase 3 Step 1: Self-Healing Recovery (max 1 recovery pass per command)
               if (
                 !allOk &&
+                !isNonRecoverableFailure &&
                 !controller.signal.aborted &&
                 !adapters.disableDescribeScreen &&
                 settings?.visionConsentGranted &&
                 adapters.model?.recover &&
                 adapters.capture?.capturePrimaryScreenDataUrl
               ) {
-                const failedIdx = taskResults.findIndex((r) => !r.ok);
-                const failedTask = failedIdx >= 0 ? gwTasks[failedIdx] : gwTasks[gwTasks.length - 1];
-                const failedRes = failedIdx >= 0 ? taskResults[failedIdx] : taskResults[taskResults.length - 1];
-                const skipRecovery =
-                  failedRes?.reason === 'auth_required' ||
-                  failedRes?.reason === 'external_error' ||
-                  failedRes?.reason === 'confirmation_declined' ||
-                  (failedTask ? !isActionIdempotent(String(failedTask.tool)) : false);
-                if (!skipRecovery) {
-                  try {
-                    const recImg = await adapters.capture.capturePrimaryScreenDataUrl();
-                    if (recImg) {
-                      const rec = await adapters.model.recover({
-                        taskType: 'recover',
-                        goal: input.text,
-                        failedStep: failedTask ? `${failedTask.tool}: ${failedTask.label}` : 'unknown',
-                        failureReason: failedRes?.detail || failedRes?.reason || 'step failed',
-                        imageDataUrl: recImg,
-                        locale: settings?.language ?? 'ar',
-                        clientVersion: adapters.clientVersion ?? '0.1.12',
-                      });
-                      if (rec.ok && rec.recovery.action === 'retry_plan') {
-                        const recValidated = validateGatewayPlan(
-                          { tasks: rec.recovery.tasks },
-                          allowedProjectDirs,
-                        );
-                        if (recValidated.ok && recValidated.tasks.length > 0) {
-                          queue.push({
-                            type: 'step_progress',
-                            id: input.id,
-                            taskId: 'self-heal',
-                            label: `تصحيح تلقائي: ${rec.recovery.explanation}`,
-                            stepIndex: 0,
-                            totalSteps: recValidated.tasks.length,
-                            elapsedMs: 0,
-                            strategy: 'self_healing',
-                          });
-                          const recTasks: Task[] = recValidated.tasks.map((t, idx) => ({
-                            id: `heal-${t.id}`,
-                            tool: t.tool as Task['tool'],
-                            label: String(
-                              t.args.target ?? t.args.query ?? t.args.app ?? t.args.url ?? t.tool,
-                            ),
-                            args: t.args,
-                            timeoutMs: t.timeoutMs ?? 20_000,
-                            dependsOn: idx > 0 ? [`heal-${recValidated.tasks[idx - 1].id}`] : [],
-                            successCheck: { kind: 'none' },
-                            maxAttempts: 1,
-                            onFail: 'retry_alt',
-                          }));
-                          const recResults = await executeTaskPlan(recTasks, runGatewayTask, {
-                            signal: controller.signal,
-                            onEvent: (ev: StepEvent) => queue.push(mapStepEvent(input.id, ev)),
-                          });
-                          if (recResults.length > 0 && recResults.every((r) => r.ok)) {
-                            allOk = true;
-                            finalSummary = `تم التصحيح التلقائي (${rec.recovery.explanation}) · ${recResults
-                              .map((r) => r.detail || r.strategyUsed)
-                              .join(' · ')}`;
-                          } else {
-                            finalSummary = `${finalSummary} · محاولة التصحيح: ${recResults
-                              .map((r) => r.detail || r.strategyUsed)
-                              .join(' · ')}`;
-                          }
-                        }
-                      } else if (rec.ok && rec.recovery.action === 'abort') {
-                        const sourceLabel =
-                          rec.recovery.errorSource === 'auth_required'
-                            ? 'محتاج تسجيل دخول (مش من Devuse)'
-                            : rec.recovery.errorSource === 'app_or_network'
-                              ? 'مشكلة في التطبيق/الموقع/الإنترنت (مش من Devuse)'
-                              : 'خطأ من Devuse';
-                        queue.push({
-                          type: 'describe_result',
-                          id: input.id,
-                          text: `${sourceLabel}: ${rec.recovery.explanation}`,
-                          thumbnailDataUrl: recImg,
-                        });
-                        finalSummary = `${sourceLabel}: ${rec.recovery.explanation}`;
-                      }
-                    }
-                  } catch {
-                    // fall through to best-effort describe diagnosis below
-                  }
-                }
-              }
-
-              // Fallback screen diagnosis if recover wasn't available or didn't produce a diagnosis.
-              const alreadyDiagnosed = /مش من Devuse|خطأ من Devuse|تم التصحيح التلقائي/i.test(finalSummary);
-              if (
-                !allOk &&
-                !alreadyDiagnosed &&
-                !controller.signal.aborted &&
-                !adapters.disableDescribeScreen &&
-                settings?.visionConsentGranted &&
-                adapters.model?.describe &&
-                adapters.capture?.capturePrimaryScreenDataUrl
-              ) {
+                emitLifecycle('RECOVERING', 'self_healing');
+                emitStructuredLog({
+                  event: 'RECOVERY_STARTED',
+                  taskId: input.id,
+                  correlationId,
+                  stepId: failedTask?.id,
+                  toolName: failedTask ? String(failedTask.tool) : undefined,
+                  status: 'recover',
+                  errorCode: failedRes?.reason,
+                  errorMessage: failedRes?.detail || failedRes?.reason,
+                });
                 try {
-                  const diagImg = await adapters.capture.capturePrimaryScreenDataUrl();
-                  if (diagImg) {
-                    const diag = await adapters.model.describe({
-                      taskType: 'describe',
-                      text: `فشلت خطوة أثناء تنفيذ الأمر: "${input.text}". اشرح باختصار فين إحنا واقفين دلوقتي على الشاشة، وإيه سبب الخطأ، وهل المشكلة من التطبيق/الموقع/الإنترنت ولا من Devuse نفسه.`,
-                      imageDataUrl: diagImg,
+                  const recImg = await adapters.capture.capturePrimaryScreenDataUrl();
+                  lastDiagnosisImg = recImg;
+                  if (recImg) {
+                    const rec = await adapters.model.recover({
+                      taskType: 'recover',
+                      goal: input.text,
+                      failedStep: failedTask ? `${failedTask.tool}: ${failedTask.label}` : 'unknown',
+                      failureReason: failedRes?.detail || failedRes?.reason || 'step failed',
+                      imageDataUrl: recImg,
                       locale: settings?.language ?? 'ar',
-                      clientVersion: adapters.clientVersion ?? '0.1.12',
+                      clientVersion: adapters.clientVersion ?? '0.2.0',
                     });
-                    if (diag.ok && diag.summary) {
+                    if (rec.ok && rec.recovery.action === 'retry_plan') {
+                      const recValidated = validateGatewayPlan(
+                        { tasks: rec.recovery.tasks },
+                        allowedProjectDirs,
+                      );
+                      if (recValidated.ok && recValidated.tasks.length > 0) {
+                        queue.push({
+                          type: 'step_progress',
+                          id: input.id,
+                          taskId: 'self-heal',
+                          label: `تصحيح تلقائي: ${rec.recovery.explanation}`,
+                          stepIndex: 0,
+                          totalSteps: recValidated.tasks.length,
+                          elapsedMs: 0,
+                          strategy: 'self_healing',
+                        });
+                        const recTasks: Task[] = recValidated.tasks.map((t, idx) => ({
+                          id: `heal-${t.id}`,
+                          tool: t.tool as Task['tool'],
+                          label: String(
+                            t.args.target ?? t.args.query ?? t.args.app ?? t.args.url ?? t.tool,
+                          ),
+                          args: t.args,
+                          timeoutMs: t.timeoutMs ?? 20_000,
+                          dependsOn: idx > 0 ? [`heal-${recValidated.tasks[idx - 1].id}`] : [],
+                          successCheck: { kind: 'none' },
+                          maxAttempts: getRetryPolicyForTool(t.tool).maxAttempts,
+                          onFail: 'retry_alt',
+                        }));
+                        const recResults = await executeTaskPlan(recTasks, runGatewayTask, {
+                          signal: controller.signal,
+                          onEvent: (ev: StepEvent) => queue.push(mapStepEvent(input.id, ev)),
+                          correlationId,
+                          commandId: input.id,
+                        });
+                        if (recResults.length > 0 && recResults.every((r) => r.ok)) {
+                          allOk = true;
+                          allVerified = recResults.every(
+                            (r) => r.truthStatus === 'VERIFIED' || r.outcome?.ready === true,
+                          );
+                          winningTasks = recValidated.tasks;
+                          winningSource = 'recovered';
+                          recoveryStepsUsed = recValidated.tasks;
+                          finalSummary = `تم التصحيح التلقائي (${rec.recovery.explanation}) · ${recResults
+                            .map((r) => r.detail || r.strategyUsed)
+                            .join(' · ')}`;
+                        } else {
+                          finalSummary = `${finalSummary} · محاولة التصحيح: ${recResults
+                            .map((r) => r.detail || r.strategyUsed)
+                            .join(' · ')}`;
+                        }
+                      }
+                    } else if (rec.ok && rec.recovery.action === 'abort') {
+                      abortedByExternalBlocker =
+                        rec.recovery.errorSource === 'auth_required' ||
+                        rec.recovery.errorSource === 'app_or_network';
+                      const sourceLabel =
+                        rec.recovery.errorSource === 'auth_required'
+                          ? 'محتاج تسجيل دخول (مش من Devuse)'
+                          : rec.recovery.errorSource === 'app_or_network'
+                            ? 'مشكلة في التطبيق/الموقع/الإنترنت (مش من Devuse)'
+                            : 'خطأ من Devuse';
                       queue.push({
                         type: 'describe_result',
                         id: input.id,
-                        text: diag.summary,
-                        thumbnailDataUrl: diagImg,
+                        text: `${sourceLabel}: ${rec.recovery.explanation}`,
+                        thumbnailDataUrl: recImg,
                       });
-                      finalSummary = `${finalSummary}\n🔍 تشخيص الشاشة: ${diag.summary}`;
+                      diagnosisAlreadySent = true;
+                      finalSummary = `${sourceLabel}: ${rec.recovery.explanation}`;
                     }
                   }
                 } catch {
-                  // best-effort diagnosis
+                  // fall through to ReAct / diagnosis below
                 }
               }
 
-              // Interactive Screenshot-Ask-and-Learn:
-              // If the task still failed and we have screen capture + vision consent, send the screenshot
-              // to the user and ask how to proceed, then execute their guidance AND save it locally for next time!
+              // Phase 3 Step 2: Autonomous Observe -> Think -> Act ReAct Loop (BEFORE interrupting user!)
               if (
                 !allOk &&
-                !controller.signal.aborted &&
-                !adapters.disableDescribeScreen &&
-                settings?.visionConsentGranted &&
-                adapters.capture?.capturePrimaryScreenDataUrl
-              ) {
-                try {
-                  const helpImg = await adapters.capture.capturePrimaryScreenDataUrl();
-                  if (helpImg) {
-                    queue.push({
-                      type: 'describe_result',
-                      id: input.id,
-                      text: finalSummary,
-                      thumbnailDataUrl: helpImg,
-                    });
-                    queue.push({
-                      type: 'question',
-                      id: input.id,
-                      text: 'وقفت هنا ومش متأكد أتصرف إزاي — شوف الصورة وقولي أعمل إيه بالظبط (وهحفظ الطريقة دي عشان أعملها لوحدي المرة الجاية).',
-                      options: ['إلغاء'],
-                    });
-                    const userGuidance = await new Promise<string>((resolve) => {
-                      run.pendingAnswer = resolve;
-                      controller.signal.addEventListener('abort', () => resolve(''), {
-                        once: true,
-                      });
-                    });
-                    run.pendingAnswer = undefined;
-                    const trimmedGuidance = userGuidance.trim();
-                    if (
-                      trimmedGuidance &&
-                      !controller.signal.aborted &&
-                      !/^(إلغاء|الغاء|لا|لأ|بلاش|cancel|no)$/i.test(trimmedGuidance)
-                    ) {
-                      learnedGuides.remember(input.text, trimmedGuidance);
-                      const taughtPlan = await adapters.model.plan({
-                        taskType: 'plan',
-                        text: `${input.text} — تعليمات المستخدم: ${trimmedGuidance}`,
-                        locale: settings?.language ?? 'ar',
-                        recentCommands: [...priorCommands, trimmedGuidance].slice(-4),
-                        activeWindowTitle,
-                        clientVersion: adapters.clientVersion ?? '0.1.14',
-                      });
-                      if (taughtPlan.ok) {
-                        const taughtValidated = validateGatewayPlan(
-                          taughtPlan.plan,
-                          allowedProjectDirs,
-                        );
-                        if (taughtValidated.ok && taughtValidated.tasks.length > 0) {
-                          const taughtTasks: Task[] = taughtValidated.tasks.map((t, idx) => ({
-                            id: `taught-${t.id}`,
-                            tool: t.tool as Task['tool'],
-                            label: String(
-                              t.args.target ?? t.args.query ?? t.args.app ?? t.args.url ?? t.tool,
-                            ),
-                            args: t.args,
-                            timeoutMs: t.timeoutMs ?? 25_000,
-                            dependsOn:
-                              idx > 0 ? [`taught-${taughtValidated.tasks[idx - 1].id}`] : [],
-                            successCheck: { kind: 'none' },
-                            maxAttempts: 1,
-                            onFail: 'retry_alt',
-                          }));
-                          const taughtResults = await executeTaskPlan(taughtTasks, runGatewayTask, {
-                            signal: controller.signal,
-                            onEvent: (ev: StepEvent) => queue.push(mapStepEvent(input.id, ev)),
-                          });
-                          if (taughtResults.length > 0 && taughtResults.every((r) => r.ok)) {
-                            allOk = true;
-                            finalSummary = `تم التنفيذ وحفظت الطريقة دي عشان أعملها لوحدي المرة الجاية ✅ · ${taughtResults
-                              .map((r) => r.detail || r.strategyUsed)
-                              .join(' · ')}`;
-                          }
-                        }
-                      }
-                    }
-                  }
-                } catch {
-                  // best-effort interactive ask-and-learn
-                }
-              }
-
-              // Record winning recipe in Procedural Memory on full success, or invalidate broken cached recipe
-              if (allOk) {
-                proceduralMemory.recordSuccess(input.text, validated.tasks);
-              } else if (usedProceduralRecipe) {
-                proceduralMemory.invalidate(input.text);
-              }
-
-              // Observe -> Think -> Act Reactive Loop (up to 4 live vision turns when initial plan + recover failed)
-              if (
-                !allOk &&
+                !abortedByExternalBlocker &&
+                !isNonRecoverableFailure &&
                 !controller.signal.aborted &&
                 !adapters.disableDescribeScreen &&
                 settings?.visionConsentGranted &&
                 adapters.model?.nextStep &&
                 adapters.capture?.capturePrimaryScreenDataUrl
               ) {
+                emitLifecycle('RECOVERING', 'observe_think_act');
                 const reactHistory: string[] = taskResults.map(
                   (r) => `${r.strategyUsed}: ${r.ok ? 'OK' : 'FAILED'} (${r.detail || r.reason || ''})`,
                 );
+                const attemptedSignatures = new Set<string>(
+                  gwTasks.map((t) => `${t.tool}:${JSON.stringify(t.args)}`),
+                );
+                const reactTasksExecuted: GatewayPlanTask[] = [];
+
                 for (let turn = 1; turn <= 4; turn += 1) {
                   if (controller.signal.aborted) break;
                   const liveImg = await adapters.capture.capturePrimaryScreenDataUrl().catch(() => undefined);
                   if (!liveImg) break;
+                  lastDiagnosisImg = liveImg;
                   const liveFg = await getForegroundWindowInfo().catch(() => null);
                   const stepDecision = await adapters.model.nextStep({
                     taskType: 'next_step',
@@ -2121,19 +2251,70 @@ export function createDevuseEngine(
                   if (!stepDecision.ok) break;
                   if (stepDecision.decision.status === 'done') {
                     allOk = true;
+                    allVerified = true;
+                    if (reactTasksExecuted.length > 0) {
+                      winningTasks = reactTasksExecuted;
+                      winningSource = 'react';
+                      recoveryStepsUsed = reactTasksExecuted;
+                    }
                     finalSummary = stepDecision.decision.summary;
                     break;
                   }
                   if (stepDecision.decision.status === 'need_user') {
-                    finalSummary = stepDecision.decision.question;
-                    break;
+                    // Emit real question to UI, wait for user answer, and RESUME from same state!
+                    emitLifecycle('WAITING', stepDecision.decision.question);
+                    emitStructuredLog({
+                      event: 'USER_INTERVENTION_REQUIRED',
+                      taskId: input.id,
+                      correlationId,
+                      status: 'react_need_user',
+                      errorCode: stepDecision.decision.errorSource,
+                    });
+                    const qOptions =
+                      stepDecision.decision.options && stepDecision.decision.options.length > 0
+                        ? stepDecision.decision.options
+                        : ['إلغاء'];
+                    queue.push({
+                      type: 'question',
+                      id: input.id,
+                      text: stepDecision.decision.question,
+                      options: qOptions,
+                    });
+                    const userReply = await new Promise<string>((resolve) => {
+                      run.pendingAnswer = resolve;
+                      controller.signal.addEventListener('abort', () => resolve(''), { once: true });
+                    });
+                    run.pendingAnswer = undefined;
+                    emitLifecycle('RECOVERING', 'observe_think_act');
+                    const cleanReply = userReply.trim();
+                    if (
+                      !cleanReply ||
+                      controller.signal.aborted ||
+                      /^(إلغاء|الغاء|لا|لأ|بلاش|cancel|no)$/i.test(cleanReply)
+                    ) {
+                      finalSummary = stepDecision.decision.question;
+                      abortedByExternalBlocker = true;
+                      break;
+                    }
+                    reactHistory.push(`user_answer: ${cleanReply}`);
+                    continue;
                   }
+
                   const singleValidated = validateGatewayPlan(
                     { tasks: [stepDecision.decision.task] },
                     allowedProjectDirs,
                   );
                   if (!singleValidated.ok || singleValidated.tasks.length === 0) break;
-                  const singleTask = singleValidated.tasks[0];
+                  const singleTask = singleValidated.tasks[0]!;
+
+                  // Guard: prevent repeating the exact same failed (tool + args) without changing strategy
+                  const sig = `${singleTask.tool}:${JSON.stringify(singleTask.args)}`;
+                  if (attemptedSignatures.has(sig)) {
+                    reactHistory.push(`skipped_duplicate_strategy: ${singleTask.tool}`);
+                    continue;
+                  }
+                  attemptedSignatures.add(sig);
+
                   queue.push({
                     type: 'step_progress',
                     id: input.id,
@@ -2162,11 +2343,199 @@ export function createDevuseEngine(
                     onFail: 'retry_alt',
                   };
                   const reactOutcome = await runGatewayTask(reactTask);
+                  if (reactOutcome.ok) {
+                    reactTasksExecuted.push(singleTask);
+                  }
                   reactHistory.push(
                     `${singleTask.tool}: ${reactOutcome.ok ? 'OK' : 'FAILED'} (${reactOutcome.detail || reactOutcome.reason || ''})`,
                   );
                 }
               }
+
+              // Phase 3 Step 3: Escalation to User (Single diagnosis + Ask-and-Learn, no duplicate describe_result)
+              if (
+                !allOk &&
+                !abortedByExternalBlocker &&
+                !controller.signal.aborted &&
+                !adapters.disableDescribeScreen &&
+                settings?.visionConsentGranted &&
+                adapters.capture?.capturePrimaryScreenDataUrl
+              ) {
+                try {
+                  const helpImg =
+                    lastDiagnosisImg ?? (await adapters.capture.capturePrimaryScreenDataUrl());
+                  if (helpImg) {
+                    const alreadyDiagnosed = /مش من Devuse|خطأ من Devuse|تم التصحيح التلقائي/i.test(
+                      finalSummary,
+                    );
+                    if (!alreadyDiagnosed && !diagnosisAlreadySent && adapters.model?.describe) {
+                      try {
+                        const diag = await adapters.model.describe({
+                          taskType: 'describe',
+                          text: `فشلت خطوة أثناء تنفيذ الأمر: "${input.text}". اشرح باختصار فين إحنا واقفين دلوقتي على الشاشة، وإيه سبب الخطأ، وهل المشكلة من التطبيق/الموقع/الإنترنت ولا من Devuse نفسه.`,
+                          imageDataUrl: helpImg,
+                          locale: settings?.language ?? 'ar',
+                          clientVersion: adapters.clientVersion ?? '0.2.0',
+                        });
+                        if (diag.ok && diag.summary) {
+                          finalSummary = `${finalSummary}\n🔍 تشخيص الشاشة: ${diag.summary}`;
+                        }
+                      } catch {
+                        // best-effort diagnosis
+                      }
+                    }
+                    if (!diagnosisAlreadySent) {
+                      queue.push({
+                        type: 'describe_result',
+                        id: input.id,
+                        text: finalSummary,
+                        thumbnailDataUrl: helpImg,
+                      });
+                      diagnosisAlreadySent = true;
+                    }
+                    emitLifecycle('WAITING', 'user_guidance');
+                    emitStructuredLog({
+                      event: 'USER_INTERVENTION_REQUIRED',
+                      taskId: input.id,
+                      correlationId,
+                      status: 'ask_and_learn',
+                    });
+                    queue.push({
+                      type: 'question',
+                      id: input.id,
+                      text: 'وقفت هنا ومش متأكد أتصرف إزاي — شوف الصورة وقولي أعمل إيه بالظبط (وهحفظ الطريقة دي عشان أعملها لوحدي المرة الجاية).',
+                      options: ['إلغاء'],
+                    });
+                    const userGuidance = await new Promise<string>((resolve) => {
+                      run.pendingAnswer = resolve;
+                      controller.signal.addEventListener('abort', () => resolve(''), {
+                        once: true,
+                      });
+                    });
+                    run.pendingAnswer = undefined;
+                    emitLifecycle('RUNNING');
+                    const trimmedGuidance = userGuidance.trim();
+                    if (
+                      trimmedGuidance &&
+                      !controller.signal.aborted &&
+                      !/^(إلغاء|الغاء|لا|لأ|بلاش|cancel|no)$/i.test(trimmedGuidance)
+                    ) {
+                      learnedGuides.remember(input.text, trimmedGuidance);
+                      const taughtPlan = await adapters.model.plan({
+                        taskType: 'plan',
+                        text: `${input.text} — تعليمات المستخدم: ${trimmedGuidance}`,
+                        locale: settings?.language ?? 'ar',
+                        recentCommands: [...priorCommands, trimmedGuidance].slice(-4),
+                        activeWindowTitle,
+                        clientVersion: adapters.clientVersion ?? '0.2.0',
+                      });
+                      if (taughtPlan.ok) {
+                        const taughtValidated = validateGatewayPlan(
+                          taughtPlan.plan,
+                          allowedProjectDirs,
+                        );
+                        if (taughtValidated.ok && taughtValidated.tasks.length > 0) {
+                          const taughtTasks: Task[] = taughtValidated.tasks.map((t, idx) => ({
+                            id: `taught-${t.id}`,
+                            tool: t.tool as Task['tool'],
+                            label: String(
+                              t.args.target ?? t.args.query ?? t.args.app ?? t.args.url ?? t.tool,
+                            ),
+                            args: t.args,
+                            timeoutMs: t.timeoutMs ?? 25_000,
+                            dependsOn:
+                              idx > 0 ? [`taught-${taughtValidated.tasks[idx - 1].id}`] : [],
+                            successCheck: { kind: 'none' },
+                            maxAttempts: getRetryPolicyForTool(t.tool).maxAttempts,
+                            onFail: 'retry_alt',
+                          }));
+                          const taughtResults = await executeTaskPlan(taughtTasks, runGatewayTask, {
+                            signal: controller.signal,
+                            onEvent: (ev: StepEvent) => queue.push(mapStepEvent(input.id, ev)),
+                            correlationId,
+                            commandId: input.id,
+                          });
+                          if (taughtResults.length > 0 && taughtResults.every((r) => r.ok)) {
+                            allOk = true;
+                            allVerified = taughtResults.every(
+                              (r) => r.truthStatus === 'VERIFIED' || r.outcome?.ready === true,
+                            );
+                            winningTasks = taughtValidated.tasks;
+                            winningSource = 'taught';
+                            recoveryStepsUsed = taughtValidated.tasks;
+                            finalSummary = `تم التنفيذ وحفظت الطريقة دي عشان أعملها لوحدي المرة الجاية ✅ · ${taughtResults
+                              .map((r) => r.detail || r.strategyUsed)
+                              .join(' · ')}`;
+                          }
+                        }
+                      }
+                    }
+                  }
+                } catch {
+                  // best-effort interactive ask-and-learn
+                }
+              }
+
+              // Phase 5: Persist ONLY verified winning tasks (initial, recovered, react, or taught)
+              if (allOk && allVerified) {
+                proceduralMemory.recordSuccess(input.text, winningTasks, {
+                  source: winningSource,
+                  verified: true,
+                  recoverySteps: recoveryStepsUsed.length > 0 ? recoveryStepsUsed : undefined,
+                  lastDurationMs: Date.now() - taskStartedAt,
+                  correlationId,
+                });
+              } else if (!allOk && usedProceduralRecipe) {
+                proceduralMemory.invalidate(input.text);
+              }
+
+              const wasCancelled =
+                !allOk &&
+                (controller.signal.aborted ||
+                  failedRes?.reason === 'aborted' ||
+                  failedRes?.reason === 'cancelled');
+              const wasTimeout =
+                !allOk &&
+                !wasCancelled &&
+                (failedRes?.reason === 'timeout' ||
+                  failedRes?.reason === 'window_timeout' ||
+                  failedRes?.reason === 'boot_timeout');
+              const terminalStatus = allOk
+                ? allVerified
+                  ? 'VERIFIED'
+                  : 'UNVERIFIED'
+                : wasCancelled
+                  ? 'CANCELLED'
+                  : wasTimeout
+                    ? 'TIMEOUT'
+                    : 'FAILED';
+              const terminalErrorCode = allOk
+                ? undefined
+                : wasCancelled
+                  ? 'cancelled'
+                  : wasTimeout
+                    ? 'timeout'
+                    : failedRes?.reason ?? 'execution_failed';
+              const terminalErrorMessage = allOk
+                ? undefined
+                : finalSummary && finalSummary !== 'none'
+                  ? finalSummary
+                  : wasCancelled
+                    ? 'Cancelled by user.'
+                    : wasTimeout
+                      ? 'Task timed out.'
+                      : failedRes?.reason ?? 'Task failed.';
+
+              emitLifecycle(allOk ? 'COMPLETED' : wasCancelled ? 'CANCELLED' : 'FAILED');
+              emitStructuredLog({
+                event: allOk ? 'TASK_COMPLETED' : 'TASK_FAILED',
+                taskId: input.id,
+                correlationId,
+                status: terminalStatus,
+                duration: Date.now() - taskStartedAt,
+                errorCode: terminalErrorCode,
+                errorMessage: terminalErrorMessage,
+              });
 
               // Send a final post-task screenshot in chat so the user can inspect the result
               // and immediately follow up with another instruction.

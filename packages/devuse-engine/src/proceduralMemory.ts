@@ -1,20 +1,30 @@
 /**
- * Devuse v0.2 — Procedural Memory (Local-Only Winning Recipes).
+ * Devuse v0.3 — Verified Procedural Memory (Local-Only Winning Recipes).
  *
- * When a multi-step Brain plan succeeds completely, saves the exact validated task
- * sequence locally in `<userData>/devuse/procedural-recipes.json`.
- * On matching future commands, replays the winning recipe with ZERO Brain planning calls,
- * and automatically demotes/invalidates a recipe if it ever fails.
+ * - Saves ONLY verified winning workflows (never unverified or failed plans).
+ * - Saves the actual winning tasks (initial, recovered recTasks, or taughtTasks),
+ *   plus execution metadata and recovery steps that led to success.
+ * - Prevents duplicate or conflicting recipes by normalized trigger key.
+ * - Preserves backward compatibility with legacy procedural-recipes.json files.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { getPathsAdapter, type GatewayPlanTask } from './adapters';
+
+export interface ProceduralExecutionMetadata {
+  source?: 'initial' | 'recovered' | 'taught' | 'react';
+  verified?: boolean;
+  recoverySteps?: GatewayPlanTask[];
+  lastDurationMs?: number;
+  correlationId?: string;
+}
 
 export interface ProceduralRecipe {
   trigger: string;
   tasks: GatewayPlanTask[];
   successCount: number;
   lastUsedAt: string;
+  metadata?: ProceduralExecutionMetadata;
 }
 
 function normalizeRecipeKey(text: string): string {
@@ -41,14 +51,24 @@ export class ProceduralMemoryService {
       if (!fs.existsSync(this.filePath)) return;
       const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8')) as unknown;
       if (Array.isArray(raw)) {
-        this.recipes = raw.filter(
-          (r): r is ProceduralRecipe =>
-            Boolean(r) &&
-            typeof r === 'object' &&
-            typeof (r as ProceduralRecipe).trigger === 'string' &&
-            Array.isArray((r as ProceduralRecipe).tasks) &&
-            (r as ProceduralRecipe).tasks.length > 0,
-        );
+        const seen = new Set<string>();
+        const cleaned: ProceduralRecipe[] = [];
+        for (const r of raw) {
+          if (
+            !r ||
+            typeof r !== 'object' ||
+            typeof (r as ProceduralRecipe).trigger !== 'string' ||
+            !Array.isArray((r as ProceduralRecipe).tasks) ||
+            (r as ProceduralRecipe).tasks.length === 0
+          ) {
+            continue;
+          }
+          const key = normalizeRecipeKey((r as ProceduralRecipe).trigger);
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          cleaned.push(r as ProceduralRecipe);
+        }
+        this.recipes = cleaned;
       }
     } catch {
       this.recipes = [];
@@ -58,34 +78,77 @@ export class ProceduralMemoryService {
   private save(): void {
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      fs.writeFileSync(this.filePath, JSON.stringify(this.recipes.slice(-100), null, 2), 'utf8');
+      const tmp = `${this.filePath}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.recipes.slice(-100), null, 2), 'utf8');
+      fs.renameSync(tmp, this.filePath);
     } catch {
       // best-effort local persistence
     }
   }
 
-  recordSuccess(trigger: string, tasks: GatewayPlanTask[]): void {
-    const clean = trigger.trim().slice(0, 160);
-    if (!clean || tasks.length === 0 || tasks.length > 8) return;
-    // Never cache destructive or terminal_run recipes automatically
-    if (tasks.some((t) => t.tool === 'terminal_run' || t.tool === 'run_project_script' || t.tool === 'drag_on_screen')) {
-      return;
+  /**
+   * Persist a winning workflow ONLY when verified.
+   * When `metadata.verified === false`, refuses to save.
+   * Backward-compatible: omitting `metadata` defaults to `{ source: 'initial', verified: true }`.
+   */
+  recordSuccess(
+    trigger: string,
+    tasks: GatewayPlanTask[],
+    metadata?: ProceduralExecutionMetadata,
+  ): boolean {
+    if (metadata && metadata.verified === false) {
+      return false;
     }
+    const clean = trigger.trim().slice(0, 160);
+    if (!clean || tasks.length === 0 || tasks.length > 12) return false;
+    // Never cache destructive or non-idempotent terminal/drag recipes automatically
+    if (
+      tasks.some(
+        (t) =>
+          t.tool === 'terminal_run' ||
+          t.tool === 'run_project_script' ||
+          t.tool === 'drag_on_screen',
+      )
+    ) {
+      return false;
+    }
+
     const key = normalizeRecipeKey(clean);
-    const existing = this.recipes.find((r) => normalizeRecipeKey(r.trigger) === key);
-    if (existing) {
-      existing.tasks = tasks;
-      existing.successCount += 1;
-      existing.lastUsedAt = new Date().toISOString();
+    if (!key) return false;
+
+    const normalizedMeta: ProceduralExecutionMetadata = {
+      source: metadata?.source ?? 'initial',
+      verified: true,
+      ...(metadata?.recoverySteps && metadata.recoverySteps.length > 0
+        ? { recoverySteps: metadata.recoverySteps }
+        : {}),
+      ...(typeof metadata?.lastDurationMs === 'number'
+        ? { lastDurationMs: Math.round(metadata.lastDurationMs) }
+        : {}),
+      ...(metadata?.correlationId ? { correlationId: metadata.correlationId } : {}),
+    };
+
+    const existingIdx = this.recipes.findIndex((r) => normalizeRecipeKey(r.trigger) === key);
+    if (existingIdx >= 0) {
+      const existing = this.recipes[existingIdx]!;
+      this.recipes[existingIdx] = {
+        trigger: clean,
+        tasks,
+        successCount: existing.successCount + 1,
+        lastUsedAt: new Date().toISOString(),
+        metadata: normalizedMeta,
+      };
     } else {
       this.recipes.push({
         trigger: clean,
         tasks,
         successCount: 1,
         lastUsedAt: new Date().toISOString(),
+        metadata: normalizedMeta,
       });
     }
     this.save();
+    return true;
   }
 
   findRecipe(commandText: string): ProceduralRecipe | null {
@@ -116,6 +179,10 @@ export class ProceduralMemoryService {
       }
     }
     return best;
+  }
+
+  listRecipes(): ProceduralRecipe[] {
+    return [...this.recipes];
   }
 
   invalidate(trigger: string): void {
