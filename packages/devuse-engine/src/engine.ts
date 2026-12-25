@@ -1,11 +1,13 @@
 import { setPathsAdapter, type EngineAdapters, type GatewayErrorCode, type GatewayPlanTask } from './adapters';
 import { AppIndexService } from './appIndex';
-import { openWebUrl, realDeps } from './appLauncher';
+import { openApp, openWebUrl, realDeps } from './appLauncher';
 import { setAppLogger } from './appLogger';
+import { resolveApp } from './appResolver';
 import { askInApp, realAskInAppDeps } from './askInApp';
 import { parseColloquialClick } from './clickLexicon';
-import { parseCommand } from './commandParser';
+import { parseCommand, type ParsedCommand } from './commandParser';
 import { runCommandPipeline, type PipelineRunOptions } from './commandPipeline';
+import { appendDebugTrace, isDebugTraceEnabled } from './debugTrace';
 import { restartAndroidEmulator, startAndroidEmulatorVerified } from './emulatorTools';
 import {
   getRetryPolicyForTool,
@@ -104,6 +106,34 @@ export interface DevuseEngine {
 
 export const VLM_UNAVAILABLE_MESSAGE =
   "this needs visual control, which isn't available in this version";
+
+const LOCAL_PIPELINE_ALLOWED_INTENTS = new Set(['open_app', 'open_url', 'focus_app']);
+const NON_LOCAL_SIGNAL_RE =
+  /(?:terminal|تيرمينال|ترمينال|تيرمنال|اكتب|اسال|اسأل|ابحث|دور\s+على|search\s+for|بعدها|بعد\s+كدا|بعد\s+كده|ثم\s+|في\s+التطبيق\s+ده|في\s+البرنامج\s+ده|هنا|اضغط|دوس|انقر|كليك|click|اسحب|drag|git\s+|npm\s+|pnpm\s+|node\s+|python\s+|run\s+|شغل\s+(?:git|npm|pnpm|node|python|امر|أمر)|قائم[ةه]\s+ابد[أا]|start\s*menu|restart.*emulator|يمين\s+و.*شمال|شمال\s+و.*يمين)/i;
+
+/**
+ * Single Router Rule:
+ * The local commandPipeline may claim a command ONLY if EVERY step is strictly
+ * `open_app`, `open_url`, or `focus_app`, resolves with high confidence (>= 0.85),
+ * and contains no typing/asking/searching/terminal/click/shell signals.
+ * Everything else goes to engine.ts / Brain.
+ */
+export function canLocalPipelineClaim(parsed: ParsedCommand): boolean {
+  if (!parsed || parsed.needsLlm || parsed.confidence < 0.85) return false;
+  if (NON_LOCAL_SIGNAL_RE.test(parsed.rawText)) return false;
+
+  const leaves: ParsedCommand[] =
+    parsed.intent === 'compound' && Array.isArray(parsed.slots.steps) && parsed.slots.steps.length > 0
+      ? parsed.slots.steps
+      : [parsed];
+
+  for (const step of leaves) {
+    if (step.needsLlm || step.confidence < 0.85) return false;
+    if (!LOCAL_PIPELINE_ALLOWED_INTENTS.has(step.intent)) return false;
+    if (NON_LOCAL_SIGNAL_RE.test(step.rawText)) return false;
+  }
+  return true;
+}
 
 interface ActiveRun {
   id: string;
@@ -251,6 +281,13 @@ export function createDevuseEngine(
       activeRun = run;
       const correlationId = createCorrelationId('cmd');
       const taskStartedAt = Date.now();
+      let traceRoute: 'local_pipeline' | 'brain' | 'direct_visual' = 'local_pipeline';
+      const traceTools: string[] = [];
+      const traceOutcomeCodes: string[] = [];
+      const traceVerdicts: string[] = [];
+      let traceServerStatus: number | null = null;
+      let traceOk = false;
+      let traceParsedIntent = 'unknown';
       const priorCommands = [...(sessionHistory.get(input.sessionId) ?? [])];
       recordSessionCommand(input.sessionId, input.text);
 
@@ -322,6 +359,7 @@ export function createDevuseEngine(
               : undefined;
 
           const preParsed = parseCommand(input.text);
+          traceParsedIntent = preParsed.intent;
           const isDescribeRequest =
             preParsed.intent === 'describe_screen' ||
             /وصف المشكل[ةه]|ايه المشكل[ةه]|إيه المشكل[ةه]|ما المشكل[ةه]|اوصف الشاش[ةه]|اشرح الخط[أا]|شايف ا[يي]ه?|بص على الشاش[ةه]|قولي شايف|describe.*screen|describe.*problem|what.*see|what.*error/i.test(
@@ -707,21 +745,9 @@ export function createDevuseEngine(
             },
           };
 
-          const hasIdeAndTerminal =
-            /(?:vs\s*code|vscode|visual\s*studio|cursor|antigravity|فيجوال|كرسر|كيرسر)/i.test(input.text) &&
-            /(?:terminal|تيرمينال|ترمينال|تيرمنال)/i.test(input.text);
-          const hasCompoundSearch =
-            /(?:ابحث\s+عن|دور\s+على|search\s+for)/i.test(input.text) &&
-            /(?:افتح|شغل|open|go\s+to)/i.test(input.text);
-
           const prefersBrainDirectly =
-            Boolean(adapters.model) &&
-            (preParsed.intent === 'ask_in_app' ||
-              hasIdeAndTerminal ||
-              hasCompoundSearch ||
-              /(في\s+التطبيق\s+ده|في\s+البرنامج\s+ده|في\s+النافذ[ةه]\s+دي|في\s+نفس\s+التطبيق|هنا|ثلاث\s+نقرات|تلات\s+نقرات|تريبل\s+كليك|triple\s*click|بعدها|بعد\s+كدا|بعد\s+كده|ثم\s+|(?:اضغط|دوس|انقر|كليك)\s+(?:على|علي)|قائم[ةه]\s+ابد[أا]|start\s*menu|عيد\s+تشغيل|اعمل\s+ريستارت|restart.*emulator|اسحب|drag|يمين\s+و.*شمال|شمال\s+و.*يمين)/i.test(
-                input.text,
-              ));
+            Boolean(adapters.model) && !canLocalPipelineClaim(preParsed);
+          traceRoute = prefersBrainDirectly ? 'brain' : 'local_pipeline';
 
           const res = prefersBrainDirectly
             ? {
@@ -843,9 +869,28 @@ export function createDevuseEngine(
                   locale: settings?.language ?? 'ar',
                   recentCommands: contextCommands.length > 0 ? contextCommands : undefined,
                   activeWindowTitle,
-                  clientVersion: adapters.clientVersion ?? '0.2.0',
+                  clientVersion: adapters.clientVersion ?? '0.3.2',
                 });
+                if (typeof gatewayRes.statusCode === 'number') {
+                  traceServerStatus = gatewayRes.statusCode;
+                } else if (!gatewayRes.ok) {
+                  traceServerStatus =
+                    gatewayRes.error === 'unauthenticated'
+                      ? 401
+                      : gatewayRes.error === 'rate_limited'
+                        ? 429
+                        : gatewayRes.error === 'disabled'
+                          ? 503
+                          : gatewayRes.error === 'bad_request'
+                            ? 400
+                            : gatewayRes.error === 'unreachable'
+                              ? 0
+                              : 502;
+                } else {
+                  traceServerStatus = 200;
+                }
                 if (!gatewayRes.ok) {
+                  traceOutcomeCodes.push(gatewayRes.error);
                   queue.push({
                     type: 'result',
                     id: input.id,
@@ -854,6 +899,7 @@ export function createDevuseEngine(
                   });
                   return;
                 }
+                traceRoute = 'brain';
                 planPayload = gatewayRes.plan;
               }
               const validated = validateGatewayPlan(planPayload, allowedProjectDirs);
@@ -1023,6 +1069,7 @@ export function createDevuseEngine(
 
               const runGatewayTask = async (task: Task) => {
                   const toolName = String(task.tool);
+                  traceTools.push(toolName);
                   if (toolName === 'maximize_window') {
                     const hint = typeof task.args.app === 'string' ? task.args.app : undefined;
                     const mr = await maximizeWindow(hint);
@@ -1415,13 +1462,36 @@ export function createDevuseEngine(
                         ? task.args.shortcut
                         : undefined;
                     let hasVisionConsent = settings?.visionConsentGranted === true;
-                    if (!hasVisionConsent && !shortcut && adapters.requestVisionConsent && !adapters.disableDescribeScreen) {
+                    const needsVisualSearch =
+                      typeof task.args.preferVisualIcon === 'boolean'
+                        ? task.args.preferVisualIcon
+                        : !shortcut;
+                    if (!hasVisionConsent && needsVisualSearch && adapters.requestVisionConsent && !adapters.disableDescribeScreen) {
                       hasVisionConsent = await adapters.requestVisionConsent().catch(() => false);
+                    }
+                    if (needsVisualSearch && !hasVisionConsent && !adapters.disableDescribeScreen) {
+                      traceOutcomeCodes.push('vision_consent_refused');
+                      traceVerdicts.push('NEEDS_USER');
+                      return {
+                        ok: false,
+                        verdict: 'NEEDS_USER' as const,
+                        strategyUsed: 'in_app_search:consent_refused',
+                        route: 'vlm' as const,
+                        reason: 'vision_consent_refused',
+                        detail: 'تم رفض إذن رؤية الشاشة — لا يمكن تنفيذ البحث البصري بدون موافقتك. / Vision consent refused.',
+                        outcome: {
+                          launched: false,
+                          foreground: false,
+                          ready: false,
+                          strategy: 'in_app_search',
+                          reason: 'vision_consent_refused',
+                        },
+                      };
                     }
                     const inputDeps = buildInputFieldDepsFromAdapters(
                       hasVisionConsent ? adapters : { ...adapters, model: undefined, capture: undefined },
                       settings?.language ?? 'ar',
-                      adapters.clientVersion ?? '0.3.1',
+                      adapters.clientVersion ?? '0.3.2',
                     );
                     const sr = await searchInAppVerified(
                       {
@@ -1487,12 +1557,31 @@ export function createDevuseEngine(
                     if (!hasVisionConsent && adapters.requestVisionConsent && !adapters.disableDescribeScreen) {
                       hasVisionConsent = await adapters.requestVisionConsent().catch(() => false);
                     }
+                    if (!hasVisionConsent && adapters.requestVisionConsent && !adapters.disableDescribeScreen) {
+                      traceOutcomeCodes.push('vision_consent_refused');
+                      traceVerdicts.push('NEEDS_USER');
+                      return {
+                        ok: false,
+                        verdict: 'NEEDS_USER' as const,
+                        strategyUsed: 'ask_in_app:consent_refused',
+                        route: 'vlm' as const,
+                        reason: 'vision_consent_refused',
+                        detail: 'تم رفض إذن رؤية الشاشة — لا يمكن تحديد حقل الكتابة والتحقق من الإرسال بدون موافقتك. / Vision consent refused.',
+                        outcome: {
+                          launched: false,
+                          foreground: false,
+                          ready: false,
+                          strategy: 'ask_in_app',
+                          reason: 'vision_consent_refused',
+                        },
+                      };
+                    }
                     const canUseVision =
                       hasVisionConsent && !adapters.disableDescribeScreen;
                     const inputDeps = buildInputFieldDepsFromAdapters(
                       canUseVision ? adapters : { ...adapters, model: undefined, capture: undefined },
                       settings?.language ?? 'ar',
-                      adapters.clientVersion ?? '0.3.1',
+                      adapters.clientVersion ?? '0.3.2',
                     );
                     const explicitWeb = /(?:في\s+المتصفح|على\s+المتصفح|كروم|chrome|browser|web|موقع)/i.test(input.text);
                     const askRes = await askInApp(
@@ -1500,6 +1589,16 @@ export function createDevuseEngine(
                       {
                         ...realAskInAppDeps,
                         inputFieldDeps: inputDeps,
+                        launchDesktopApp: async (appQuery) => {
+                          await index.ensureReady().catch(() => undefined);
+                          const entries = index.getEntries();
+                          const resolved = resolveApp(appQuery, { entries });
+                          if (!resolved.entry || resolved.confidence < 0.75) {
+                            return { ok: false };
+                          }
+                          const launched = await openApp(resolved.entry, { allowShellSearch: false }, opts.deps);
+                          return { ok: launched.ok, title: resolved.entry.displayName };
+                        },
                         openUrl: async (url) => {
                           const w = await openWebUrl(url, opts.deps);
                           if (w.ok && !hasTiling) {
@@ -2581,6 +2680,9 @@ export function createDevuseEngine(
                 }
               }
 
+              traceOk = allOk;
+              if (terminalErrorCode) traceOutcomeCodes.push(terminalErrorCode);
+              traceVerdicts.push(terminalStatus);
               queue.push({
                 type: 'result',
                 id: input.id,
@@ -2614,6 +2716,10 @@ export function createDevuseEngine(
             return;
           }
 
+          traceOk = res.ok;
+          for (const tr of res.taskResults) {
+            if (tr.reason) traceOutcomeCodes.push(tr.reason);
+          }
           queue.push({
             type: 'result',
             id: input.id,
@@ -2622,6 +2728,7 @@ export function createDevuseEngine(
           });
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
+          traceOutcomeCodes.push('exception');
           queue.push({
             type: 'result',
             id: input.id,
@@ -2629,6 +2736,21 @@ export function createDevuseEngine(
             summary: message,
           });
         } finally {
+          const curSettings = adapters.settings?.getSettings();
+          if (isDebugTraceEnabled(curSettings?.debugTrace)) {
+            appendDebugTrace(adapters.paths?.getUserDataDir(), {
+              timestamp: new Date().toISOString(),
+              commandId: input.id,
+              route: traceRoute,
+              parsedIntent: traceParsedIntent,
+              tools: traceTools,
+              outcomeCodes: traceOutcomeCodes,
+              verdicts: traceVerdicts,
+              serverStatus: traceServerStatus,
+              ok: traceOk,
+              durationMs: Date.now() - taskStartedAt,
+            });
+          }
           endUserSession();
           if (activeRun?.id === input.id) {
             activeRun = null;

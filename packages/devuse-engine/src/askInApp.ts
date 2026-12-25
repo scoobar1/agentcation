@@ -38,6 +38,7 @@ export interface AskInAppResult {
 export interface AskInAppDeps {
   openUrl(url: string): Promise<{ ok: boolean }>;
   focusDesktopApp(app: string): Promise<{ ok: boolean; title?: string }>;
+  launchDesktopApp?(app: string): Promise<{ ok: boolean; title?: string }>;
   focusInputViaUia(windowTitleHint?: string): Promise<boolean>;
   typeQuestion(q: string): Promise<{ ok: boolean }>;
   sendEnter(): Promise<{ ok: boolean }>;
@@ -241,155 +242,187 @@ export async function askInApp(
   let verdict: AskInAppResult['verdict'] = 'UNVERIFIED';
   let usedUrl: string | undefined;
   let handled = false;
+  let sendConfirmed = false;
 
-  // 1) If target is ChatGPT and the user did NOT explicitly ask for web/browser,
-  // try focusing an already-open ChatGPT Desktop window first!
-  if (dest === 'chatgpt' && opts.preferWeb !== true) {
-    const desk = await deps.focusDesktopApp('ChatGPT').catch(() => ({ ok: false }));
-    if (desk.ok) {
-      await deps.waitForStable(600);
-      if (deps.inputFieldDeps) {
-        const typedRes = await typeIntoFieldVerified(
-          {
-            text: opts.question,
-            fieldHint: AI_PROMPT_FIELD_HINTS.chatgpt,
-            submit: true,
-            signal: opts.signal,
-          },
-          deps.inputFieldDeps,
-        );
-        if (typedRes.ok) {
-          pathUsed = typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type';
-          verdict = typedRes.verdict;
-          handled = true;
-        }
-      } else {
-        const uiaOk = await deps.focusInputViaUia('ChatGPT');
-        const typed = await deps.typeQuestion(opts.question);
-        if (typed.ok) {
-          await deps.waitForStable(250);
-          await deps.sendEnter();
-          pathUsed = uiaOk ? 'uia_type' : 'type_fallback';
-          verdict = uiaOk ? 'VERIFIED' : 'UNVERIFIED';
-          handled = true;
+  const typeAndVerifySent = async (
+    fieldHint?: string,
+    uiaTitleHint?: string,
+  ): Promise<{
+    ok: boolean;
+    path: AskInAppResult['pathUsed'];
+    verdict: 'VERIFIED' | 'FAILED' | 'UNVERIFIED';
+    sentConfirmed: boolean;
+    reason?: string;
+    summary: string;
+  }> => {
+    if (deps.inputFieldDeps) {
+      // Type with verification FIRST (submit: false), then capture pre-Enter state, press Enter, and verify sent!
+      const typedRes = await typeIntoFieldVerified(
+        {
+          text: opts.question,
+          fieldHint,
+          submit: false,
+          signal: opts.signal,
+        },
+        deps.inputFieldDeps,
+      );
+      if (!typedRes.ok) {
+        return {
+          ok: false,
+          path: typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type',
+          verdict: 'FAILED',
+          sentConfirmed: false,
+          reason: typedRes.reason,
+          summary: typedRes.summary,
+        };
+      }
+
+      const beforeSendImg = deps.inputFieldDeps.captureScreen
+        ? await deps.inputFieldDeps.captureScreen().catch(() => undefined)
+        : undefined;
+
+      const enterRes = deps.inputFieldDeps.pressKeysFn
+        ? await deps.inputFieldDeps.pressKeysFn('Enter')
+        : await deps.sendEnter();
+      if (!enterRes.ok) {
+        return {
+          ok: false,
+          path: typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type',
+          verdict: 'FAILED',
+          sentConfirmed: false,
+          reason: 'enter_failed',
+          summary: `تمت الكتابة في ${opts.targetApp} لكن فشل الضغط على Enter.`,
+        };
+      }
+
+      await deps.waitForStable(650);
+
+      // Post-send evidence check: (1) input box cleared, OR (2) visual screen diff after Enter
+      let cleared = false;
+      if (deps.inputFieldDeps.readFocusedInputValue) {
+        const afterVal = await deps.inputFieldDeps.readFocusedInputValue().catch(() => null);
+        if (afterVal !== null && afterVal.trim().length < Math.max(2, Math.floor(opts.question.trim().length * 0.2))) {
+          cleared = true;
         }
       }
+      let visualChanged = false;
+      if (!cleared && beforeSendImg && deps.inputFieldDeps.captureScreen) {
+        const afterSendImg = await deps.inputFieldDeps.captureScreen().catch(() => undefined);
+        if (afterSendImg && hasVisualScreenDiff(beforeSendImg, afterSendImg)) {
+          visualChanged = true;
+        }
+      }
+
+      const confirmed = typedRes.verdict === 'VERIFIED' && (cleared || visualChanged);
+      return {
+        ok: true,
+        path: typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type',
+        verdict: confirmed ? 'VERIFIED' : 'UNVERIFIED',
+        sentConfirmed: confirmed,
+        summary: confirmed
+          ? `تم كتابة الرسالة وإرسالها في ${opts.targetApp} والتحقق من ذلك.`
+          : `لم أتمكن من التأكد من إرسال الرسالة في ${opts.targetApp} (couldn't confirm message was sent).`,
+      };
+    }
+
+    // Fallback when inputFieldDeps is not wired: never claim VERIFIED without readback evidence
+    await deps.focusInputViaUia(uiaTitleHint ?? opts.targetApp);
+    const typed = await deps.typeQuestion(opts.question);
+    if (!typed.ok) {
+      return {
+        ok: false,
+        path: 'type_fallback',
+        verdict: 'FAILED',
+        sentConfirmed: false,
+        reason: 'type_failed',
+        summary: `تعذر كتابة النص في ${opts.targetApp}.`,
+      };
+    }
+    await deps.waitForStable(300);
+    await deps.sendEnter();
+    return {
+      ok: true,
+      path: 'type_fallback',
+      verdict: 'UNVERIFIED',
+      sentConfirmed: false,
+      summary: `تمت محاولة الكتابة والإرسال في ${opts.targetApp}، لكن لم أتمكن من التأكد (couldn't confirm).`,
+    };
+  };
+
+  // 1) Prefer installed desktop app if present for ChatGPT / Claude (Gemini is web-only on Windows)
+  if ((dest === 'chatgpt' || dest === 'claude') && opts.preferWeb !== true) {
+    const desktopAppLabel = dest === 'chatgpt' ? 'ChatGPT' : 'Claude';
+    let desk = await deps.focusDesktopApp(desktopAppLabel).catch(() => ({ ok: false, title: undefined }));
+    if (!desk.ok && deps.launchDesktopApp) {
+      desk = await deps.launchDesktopApp(desktopAppLabel).catch(() => ({ ok: false, title: undefined }));
+      if (desk.ok) {
+        await deps.waitForStable(1200);
+      }
+    }
+    if (desk.ok) {
+      await deps.waitForStable(500);
+      const res = await typeAndVerifySent(AI_PROMPT_FIELD_HINTS[dest], desk.title ?? desktopAppLabel);
+      if (!res.ok) {
+        return {
+          ok: false,
+          destination: dest,
+          pathUsed: res.path,
+          verdict: 'FAILED',
+          reason: res.reason,
+          summary: res.summary,
+        };
+      }
+      pathUsed = res.path;
+      verdict = res.verdict;
+      sendConfirmed = res.sentConfirmed;
+      handled = true;
     }
   }
 
+  // 2) Web path: NEVER trust `?q=`! Always open base URL, wait for input box, locate, type, verify typed, press Enter, verify sent.
   if (!handled && dest !== 'other' && opts.preferWeb !== false) {
-    // Gemini NEVER reliably pre-fills `?q=`, and ChatGPT often drops/delays non-ASCII (Arabic) `?q=`.
-    // For Gemini and non-ASCII ChatGPT, open base URL, wait for input hydration, then type & verify!
-    const hasNonAscii = /[^\x00-\x7F]/.test(opts.question);
-    const mustTypeIntoWebBox = dest === 'gemini' || (dest === 'chatgpt' && hasNonAscii);
-
-    if (mustTypeIntoWebBox) {
-      const baseUrl = AI_BASE_URLS[dest];
-      const opened = await deps.openUrl(baseUrl);
-      if (opened.ok) {
-        usedUrl = baseUrl;
-        if (deps.inputFieldDeps?.locateViaVision && deps.inputFieldDeps?.captureScreen) {
-          const readiness = await waitForAiInputReady(
-            dest,
-            deps.inputFieldDeps,
-            deps.waitForStable,
-            opts.signal,
-          );
-          if (!readiness.ready) {
-            return {
-              ok: false,
-              destination: dest,
-              pathUsed: 'visual_verified_input',
-              verdict: 'FAILED',
-              url: usedUrl,
-              reason: readiness.reason,
-              summary: readiness.errorDetail || `تعذر تجهيز مربع الكتابة في ${dest}.`,
-            };
-          }
-        } else {
-          // Wait for SPA hydration (ChatGPT / Gemini auto-focus the prompt box once loaded)
-          await deps.waitForStable(3500);
+    const baseUrl = AI_BASE_URLS[dest];
+    const opened = await deps.openUrl(baseUrl);
+    if (opened.ok) {
+      usedUrl = baseUrl;
+      if (deps.inputFieldDeps?.locateViaVision && deps.inputFieldDeps?.captureScreen) {
+        const readiness = await waitForAiInputReady(
+          dest,
+          deps.inputFieldDeps,
+          deps.waitForStable,
+          opts.signal,
+        );
+        if (!readiness.ready) {
+          return {
+            ok: false,
+            destination: dest,
+            pathUsed: 'visual_verified_input',
+            verdict: 'FAILED',
+            url: usedUrl,
+            reason: readiness.reason,
+            summary: readiness.errorDetail || `تعذر تجهيز مربع الكتابة في ${dest}.`,
+          };
         }
-
-        if (deps.inputFieldDeps) {
-          const typedRes = await typeIntoFieldVerified(
-            {
-              text: opts.question,
-              fieldHint: AI_PROMPT_FIELD_HINTS[dest],
-              submit: true,
-              signal: opts.signal,
-            },
-            deps.inputFieldDeps,
-          );
-          if (!typedRes.ok) {
-            return {
-              ok: false,
-              destination: dest,
-              pathUsed: 'visual_verified_input',
-              verdict: 'FAILED',
-              url: usedUrl,
-              reason: typedRes.reason,
-              summary: typedRes.summary,
-            };
-          }
-          pathUsed = typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type';
-          verdict = typedRes.verdict;
-          handled = true;
-        } else {
-          // Fallback without inputFieldDeps: focus via UIA if available, paste via Unicode clipboard, and press Enter
-          const uiaOk = await deps.focusInputViaUia(dest);
-          const typed = await deps.typeQuestion(opts.question);
-          if (!typed.ok) {
-            return {
-              ok: false,
-              destination: dest,
-              pathUsed: 'type_fallback',
-              verdict: 'FAILED',
-              url: usedUrl,
-              reason: 'type_failed',
-              summary: `تعذر كتابة النص في ${dest}.`,
-            };
-          }
-          await deps.waitForStable(300);
-          await deps.sendEnter();
-          pathUsed = uiaOk ? 'uia_type' : 'type_fallback';
-          verdict = uiaOk ? 'VERIFIED' : 'UNVERIFIED';
-          handled = true;
-        }
+      } else {
+        await deps.waitForStable(3200);
       }
-    } else {
-      const qUrl = buildSafeQueryUrl(dest, opts.question);
-      if (qUrl) {
-        const opened = await deps.openUrl(qUrl);
-        if (opened.ok) {
-          usedUrl = qUrl;
-          pathUsed = 'url_query';
-          if (deps.inputFieldDeps?.locateViaVision && deps.inputFieldDeps?.captureScreen) {
-            const readiness = await waitForAiInputReady(
-              dest,
-              deps.inputFieldDeps,
-              deps.waitForStable,
-              opts.signal,
-            );
-            if (!readiness.ready && (readiness.reason === 'auth_required' || readiness.reason === 'external_error')) {
-              return {
-                ok: false,
-                destination: dest,
-                pathUsed: 'url_query',
-                verdict: 'FAILED',
-                url: usedUrl,
-                reason: readiness.reason,
-                summary: readiness.errorDetail || `تعذر فتح ${dest}.`,
-              };
-            }
-          } else {
-            await deps.waitForStable(2600);
-          }
-          await deps.sendEnter();
-          verdict = 'VERIFIED';
-          handled = true;
-        }
+
+      const res = await typeAndVerifySent(AI_PROMPT_FIELD_HINTS[dest], dest);
+      if (!res.ok) {
+        return {
+          ok: false,
+          destination: dest,
+          pathUsed: res.path,
+          verdict: 'FAILED',
+          url: usedUrl,
+          reason: res.reason,
+          summary: res.summary,
+        };
       }
+      pathUsed = res.path;
+      verdict = res.verdict;
+      sendConfirmed = res.sentConfirmed;
+      handled = true;
     }
   }
 
@@ -406,45 +439,23 @@ export async function askInApp(
       };
     }
     await deps.waitForStable(500);
-    if (deps.inputFieldDeps) {
-      const typedRes = await typeIntoFieldVerified(
-        {
-          text: opts.question,
-          fieldHint: dest !== 'other' ? AI_PROMPT_FIELD_HINTS[dest] : undefined,
-          submit: true,
-          signal: opts.signal,
-        },
-        deps.inputFieldDeps,
-      );
-      if (!typedRes.ok) {
-        return {
-          ok: false,
-          destination: dest,
-          pathUsed: 'vlm_fallback',
-          verdict: 'FAILED',
-          reason: typedRes.reason ?? 'handoff_vlm',
-          summary: typedRes.summary,
-        };
-      }
-      pathUsed = typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type';
-      verdict = typedRes.verdict;
-    } else {
-      const uiaOk = await deps.focusInputViaUia(desk.title ?? opts.targetApp);
-      pathUsed = uiaOk ? 'uia_type' : 'type_fallback';
-      const typed = await deps.typeQuestion(opts.question);
-      if (!typed.ok) {
-        return {
-          ok: false,
-          destination: dest,
-          pathUsed: 'vlm_fallback',
-          verdict: 'FAILED',
-          summary: 'تعذر كتابة السؤال؛ يلزم تدخل بصري.',
-          reason: 'handoff_vlm',
-        };
-      }
-      await deps.sendEnter();
-      verdict = uiaOk ? 'VERIFIED' : 'UNVERIFIED';
+    const res = await typeAndVerifySent(
+      dest !== 'other' ? AI_PROMPT_FIELD_HINTS[dest] : undefined,
+      desk.title ?? opts.targetApp,
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        destination: dest,
+        pathUsed: 'vlm_fallback',
+        verdict: 'FAILED',
+        reason: res.reason ?? 'handoff_vlm',
+        summary: res.summary,
+      };
     }
+    pathUsed = res.path;
+    verdict = res.verdict;
+    sendConfirmed = res.sentConfirmed;
   }
 
   if (opts.readReply) {
@@ -454,11 +465,13 @@ export async function askInApp(
       ok: desc.ok,
       destination: dest,
       pathUsed,
-      verdict: desc.ok ? 'VERIFIED' : 'UNVERIFIED',
+      verdict: desc.ok && sendConfirmed ? 'VERIFIED' : 'UNVERIFIED',
       replyMethod: 'describe_screen',
       replyText: desc.summary,
       url: usedUrl,
-      summary: desc.ok ? desc.summary : `تم إرسال السؤال لكن تعذر قراءة الرد (${desc.summary}).`,
+      summary: desc.ok
+        ? desc.summary
+        : `لم أتمكن من التأكد من قراءة الرد في ${opts.targetApp} (couldn't confirm reply: ${desc.summary}).`,
     };
   }
 
@@ -468,6 +481,9 @@ export async function askInApp(
     pathUsed,
     verdict,
     url: usedUrl,
-    summary: `تم إرسال السؤال في ${opts.targetApp} والتحقق منه (${pathUsed}).`,
+    summary:
+      verdict === 'VERIFIED'
+        ? `تم إرسال الرسالة في ${opts.targetApp} والتحقق من إرسالها بنجاح.`
+        : `لم أتمكن من التأكد من إرسال الرسالة في ${opts.targetApp} (couldn't confirm).`,
   };
 }

@@ -17,6 +17,7 @@ export interface DevuseSettings {
   visionConsentGranted?: boolean;
   preferredChromeProfile?: string;
   remoteControlEnabled?: boolean;
+  debugTrace?: boolean;
 }
 
 export interface SettingsAdapter {
@@ -84,6 +85,7 @@ export interface GatewayClarification {
 export type ModelPlanResponse =
   | {
       ok: true;
+      statusCode?: number;
       plan:
         | { notACommand: true }
         | { clarification: GatewayClarification }
@@ -92,7 +94,7 @@ export type ModelPlanResponse =
             clarification?: GatewayClarification;
           };
     }
-  | { ok: false; error: GatewayErrorCode; message?: string };
+  | { ok: false; error: GatewayErrorCode; statusCode?: number; message?: string };
 
 export interface ModelDescribeRequest {
   taskType: 'describe';

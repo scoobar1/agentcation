@@ -84,7 +84,7 @@ const PROJECT_OPEN_RE =
   /(?:افتح|شغل|open)\s+(?:(?:كيرسر|كرسر|cursor|كود|vscode|vs code)\s+(?:على|علي|on|with)\s+)?(?:مشروع|بروجكت|project|folder|مجلد)\s+(.+?)$/i;
 
 const RUN_SCRIPT_RE =
-  /^(?:شغل|رن|نفذ|run|start)\s+(?:سكريبت|سكربت|script|امر|أمر)?\s*((?:npm|pnpm|yarn|npx|node|python|py|flutter|dotnet)\s+[^\r\n;|&]+)$/i;
+  /^(?:شغل|رن|نفذ|run|start)\s+(?:سكريبت|سكربت|script|امر|أمر)?\s*((?:git|npm|pnpm|yarn|npx|node|python|py|flutter|dotnet|cargo|go|docker|adb)\s+[^\r\n;|&]+)$/i;
 
 const TYPE_TEXT_RE =
   /^(?:اكتب|اتكتب|type|write)\s+(.+)$/i;

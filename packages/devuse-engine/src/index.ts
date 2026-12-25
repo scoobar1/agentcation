@@ -13,6 +13,7 @@ export * from './clickLexicon';
 export * from './commandParser';
 export * from './commandPipeline';
 export * from './conversationContext';
+export * from './debugTrace';
 export * from './describeScreen';
 export * from './emulatorTools';
 export * from './engine';

@@ -168,7 +168,7 @@ export class GatewayBrainAdapter implements ModelAdapter {
       if (res.ok) {
         const parsedOk = GatewaySuccessSchema.safeParse(data)
         if (parsedOk.success) {
-          return parsedOk.data
+          return { ...parsedOk.data, statusCode: res.status }
         }
         return { ok: false, error: 'invalid_plan' }
       }
