@@ -15,6 +15,8 @@ export type AiDestination = 'chatgpt' | 'claude' | 'gemini' | 'other';
 export interface AskInAppOptions {
   targetApp: string;
   question: string;
+  /** Press Enter / submit after typing. Defaults to false (type only, never send unless explicitly requested). */
+  submit?: boolean;
   readReply?: boolean;
   preferWeb?: boolean;
   baseURL?: string;
@@ -232,9 +234,10 @@ export async function askInApp(
     await assertVisibleAndActive(`سؤال في ${opts.targetApp}`);
   }
   const dest = classifyAiDestination(opts.targetApp);
+  const shouldSubmit = opts.submit === true;
 
   // Sending to non-AI apps (chat apps with people) requires explicit confirmation
-  if (dest === 'other') {
+  if (dest === 'other' && shouldSubmit) {
     deps.assertRisky(`send message in ${opts.targetApp}`);
   }
 
@@ -274,6 +277,19 @@ export async function askInApp(
           sentConfirmed: false,
           reason: typedRes.reason,
           summary: typedRes.summary,
+        };
+      }
+
+      if (!shouldSubmit) {
+        return {
+          ok: true,
+          path: typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type',
+          verdict: typedRes.verdict,
+          sentConfirmed: false,
+          summary:
+            typedRes.verdict === 'VERIFIED'
+              ? `تم كتابة النص في ${opts.targetApp} والتحقق منه بدون إرسال.`
+              : `تمت محاولة كتابة النص في ${opts.targetApp} بدون إرسال (غير مؤكد).`,
         };
       }
 
@@ -339,13 +355,22 @@ export async function askInApp(
       };
     }
     await deps.waitForStable(300);
-    await deps.sendEnter();
+    if (shouldSubmit) {
+      await deps.sendEnter();
+      return {
+        ok: true,
+        path: 'type_fallback',
+        verdict: 'UNVERIFIED',
+        sentConfirmed: false,
+        summary: `تمت محاولة الكتابة والإرسال في ${opts.targetApp}، لكن لم أتمكن من التأكد (couldn't confirm).`,
+      };
+    }
     return {
       ok: true,
       path: 'type_fallback',
       verdict: 'UNVERIFIED',
       sentConfirmed: false,
-      summary: `تمت محاولة الكتابة والإرسال في ${opts.targetApp}، لكن لم أتمكن من التأكد (couldn't confirm).`,
+      summary: `تمت محاولة الكتابة في ${opts.targetApp} بدون إرسال (غير مؤكد).`,
     };
   };
 
@@ -458,7 +483,7 @@ export async function askInApp(
     sendConfirmed = res.sentConfirmed;
   }
 
-  if (opts.readReply) {
+  if (shouldSubmit && opts.readReply) {
     await waitForReplyComplete(deps.inputFieldDeps?.captureScreen, deps.waitForStable, opts.signal);
     const desc = await deps.readReplyViaDescribe(opts.targetApp);
     return {
@@ -481,9 +506,12 @@ export async function askInApp(
     pathUsed,
     verdict,
     url: usedUrl,
-    summary:
-      verdict === 'VERIFIED'
+    summary: shouldSubmit
+      ? verdict === 'VERIFIED'
         ? `تم إرسال الرسالة في ${opts.targetApp} والتحقق من إرسالها بنجاح.`
-        : `لم أتمكن من التأكد من إرسال الرسالة في ${opts.targetApp} (couldn't confirm).`,
+        : `لم أتمكن من التأكد من إرسال الرسالة في ${opts.targetApp} (couldn't confirm).`
+      : verdict === 'VERIFIED'
+        ? `تم كتابة النص في ${opts.targetApp} والتحقق منه بدون إرسال.`
+        : `تمت محاولة الكتابة في ${opts.targetApp} بدون إرسال (غير مؤكد).`,
   };
 }

@@ -231,9 +231,10 @@ export function runInPsWorkerDetailed(
       child.once('error', onError);
       signal?.addEventListener('abort', onAbort, { once: true });
 
+      const safeScript = script.replace(/\r?\n/g, '; ');
       const payload = [
         `${prefix}[Console]::Out.WriteLine('${startSentinel}');`,
-        `try { ${script} } catch { [Console]::Error.WriteLine($_.Exception.Message) };`,
+        `try { & { ${safeScript} } } catch { [Console]::Error.WriteLine($_.Exception.Message) };`,
         `[Console]::Out.WriteLine('${doneSentinel}'); [Console]::Out.Flush(); [Console]::Error.Flush()`,
       ].join('\n') + '\n';
 

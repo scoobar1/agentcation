@@ -17,6 +17,7 @@ export interface DevuseSettings {
   visionConsentGranted?: boolean;
   preferredChromeProfile?: string;
   remoteControlEnabled?: boolean;
+  autoRunTerminalCommands?: boolean;
   debugTrace?: boolean;
 }
 

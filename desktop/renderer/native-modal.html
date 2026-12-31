@@ -286,6 +286,7 @@
         preferredChromeProfile: data.settings.preferredChromeProfile || '',
         visionConsentGranted: Boolean(data.settings.visionConsentGranted),
         remoteControlEnabled: data.settings.remoteControlEnabled !== false,
+        autoRunTerminalCommands: data.settings.autoRunTerminalCommands !== false,
         allowedProjectDirs: [...(data.settings.allowedProjectDirs || [])],
       };
       const profiles = Array.isArray(data.profiles) ? data.profiles : [];
@@ -317,6 +318,13 @@
               <div class="toggle-row">
                 <span>السماح بالتحكم عن بُعد من الموبايل (Remote Bridge)</span>
                 <input type="checkbox" id="s-remote" ${state.remoteControlEnabled ? 'checked' : ''} style="width:18px;height:18px;accent-color:#22d3ee;cursor:pointer;" />
+              </div>
+            </div>
+
+            <div style="margin-top:8px;">
+              <div class="toggle-row">
+                <span>تشغيل أوامر التيرمينال تلقائياً (Auto-run my terminal commands)</span>
+                <input type="checkbox" id="s-autorun-term" ${state.autoRunTerminalCommands ? 'checked' : ''} style="width:18px;height:18px;accent-color:#22d3ee;cursor:pointer;" />
               </div>
             </div>
 
@@ -359,6 +367,9 @@
         };
         document.getElementById('s-remote').onchange = (e) => {
           state.remoteControlEnabled = e.target.checked;
+        };
+        document.getElementById('s-autorun-term').onchange = (e) => {
+          state.autoRunTerminalCommands = e.target.checked;
         };
 
         const sd = document.getElementById('s-dirs');

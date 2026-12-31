@@ -569,3 +569,44 @@ test('Phase 6: parseModelJsonSafe handles markdown-fenced JSON and logs invalid 
   assert.equal(warnings.some((w) => w.includes('model_json_invalid')), true)
   assert.equal(JSON.stringify(warnings).includes('SECRET_SENTINEL_999'), false)
 })
+
+test('P0: Brain prompt instructs submit:true for "Ask ChatGPT X" and submit:false for typing without Enter', async () => {
+  resetBrainStateForTest()
+  let capturedSystemPrompt = ''
+  const { deps } = makeDeps({
+    callProvider: async (input) => {
+      capturedSystemPrompt = input.systemPrompt
+      return {
+        rawText: JSON.stringify({
+          tasks: [
+            {
+              id: 't1',
+              tool: 'ask_in_app',
+              args: { targetApp: 'chatgpt', question: 'what is 2+2', submit: true },
+            },
+          ],
+        }),
+        promptTokens: 50,
+        completionTokens: 25,
+      }
+    },
+  })
+
+  const res = await handleBrainPlan(
+    {
+      userId: 'u-ask-submit',
+      rawBody: { taskType: 'plan', text: 'Ask ChatGPT what is 2+2', clientVersion: '0.3.2' },
+    },
+    deps,
+    new SlidingWindowLimiter(20, 60_000),
+  )
+
+  assert.equal(res.status, 200)
+  assert.equal(res.body.ok, true)
+  assert.equal(capturedSystemPrompt.includes('Default submit is FALSE'), true)
+  assert.equal(capturedSystemPrompt.includes('"Ask ChatGPT what is 2+2"'), true)
+  assert.equal(capturedSystemPrompt.includes('"submit":true'), true)
+  assert.equal(capturedSystemPrompt.includes('"submit":false'), true)
+  const tasks = (res.body.plan as { tasks?: Array<{ args?: Record<string, unknown> }> })?.tasks
+  assert.equal(tasks?.[0]?.args?.submit, true)
+})

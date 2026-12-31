@@ -110,7 +110,7 @@ test('ask_in_app: prefers installed desktop app, never trusts ?q=, verifies text
   let sent = false
 
   const deskRes = await askInApp(
-    { targetApp: 'chatgpt', question: 'اهلا عامل اي انا ديف يوز بكلمك' },
+    { targetApp: 'chatgpt', question: 'اهلا عامل اي انا ديف يوز بكلمك', submit: true },
     {
       openUrl: async () => {
         webOpened = true
@@ -165,7 +165,7 @@ test('ask_in_app: prefers installed desktop app, never trusts ?q=, verifies text
   let openedUrl = ''
   let boxValue = ''
   const unconfirmedRes = await askInApp(
-    { targetApp: 'claude', question: 'what is the difference between REST and GraphQL', preferWeb: true },
+    { targetApp: 'claude', question: 'what is the difference between REST and GraphQL', submit: true, preferWeb: true },
     {
       openUrl: async (u) => {
         openedUrl = u

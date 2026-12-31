@@ -326,6 +326,7 @@ export class DevuseHostService {
         preferredChromeProfile?: string
         visionConsentGranted?: boolean
         remoteControlEnabled?: boolean
+        autoRunTerminalCommands?: boolean
         allowedProjectDirs?: string[]
       }
     }>(
@@ -334,13 +335,14 @@ export class DevuseHostService {
         settings: current,
         profiles,
       },
-      { width: 580, height: 560 },
+      { width: 580, height: 590 },
     )
     if (res?.settings) {
       this.settingsStore.updateSettings({
         preferredChromeProfile: res.settings.preferredChromeProfile || undefined,
         visionConsentGranted: res.settings.visionConsentGranted === true,
         remoteControlEnabled: res.settings.remoteControlEnabled !== false,
+        autoRunTerminalCommands: res.settings.autoRunTerminalCommands !== false,
         allowedProjectDirs: Array.isArray(res.settings.allowedProjectDirs)
           ? res.settings.allowedProjectDirs
           : current.allowedProjectDirs,
@@ -409,7 +411,11 @@ export class DevuseHostService {
       win.webContents.send('devuse:event', ev)
     }
     if (this.remoteCommandIds.has(ev.id) && ev.type !== 'lifecycle') {
-      void this.relayClient.forwardEvent(ev)
+      const relayEv: EngineEvent =
+        ev.type === 'describe_result'
+          ? { type: 'describe_result', id: ev.id, text: ev.text }
+          : ev
+      void this.relayClient.forwardEvent(relayEv)
       if (ev.type === 'result') {
         this.remoteCommandIds.delete(ev.id)
       }

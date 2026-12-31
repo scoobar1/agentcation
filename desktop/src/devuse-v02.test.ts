@@ -146,9 +146,13 @@ test('v0.2 IDE terminal safety gates (literal vs Brain vs destructive vs remote)
   assert.equal(lit.allowed, true)
   assert.equal(lit.requiresConfirmation, false)
 
-  // Brain-generated command -> always confirmation
-  const brain = classifyTerminalCommandSafety('npm run dev', { source: 'brain_generated', isRemote: false })
-  assert.equal(brain.requiresConfirmation, true)
+  // Safe read-only/dev brain-generated command -> no confirmation locally
+  const brainDev = classifyTerminalCommandSafety('npm run dev', { source: 'brain_generated', isRemote: false })
+  assert.equal(brainDev.requiresConfirmation, false)
+
+  // Arbitrary unknown brain-generated command -> still requires confirmation
+  const brainUnknown = classifyTerminalCommandSafety('custom-cli --mutate', { source: 'brain_generated', isRemote: false })
+  assert.equal(brainUnknown.requiresConfirmation, true)
 
   // Remote phone command -> ALWAYS confirmation on desktop
   const remote = classifyTerminalCommandSafety('npm run dev', { source: 'user_literal', isRemote: true })

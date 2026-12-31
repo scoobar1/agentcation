@@ -10,6 +10,8 @@
  * - Unifies security policy with localTools.ts (hard-blocked vs confirmable destructive).
  */
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   DESTRUCTIVE_CONFIRMABLE_PATTERNS,
   HARD_BLOCKED_COMMAND_PATTERNS,
@@ -21,7 +23,6 @@ import { assertVisibleAndActive } from './visibilityGate';
 import {
   ensureForeground,
   getForegroundWindowInfo,
-  withEnglishKeyboard,
   type ForegroundInfo,
 } from './winInput';
 
@@ -173,9 +174,91 @@ function classifyProcToIde(processName: string, title: string): IdeFamily | null
  * - Brain-generated commands: ALWAYS confirmation (command shown in full).
  * - User-dictated literal non-destructive local commands: allowed directly.
  */
+export type TerminalCommandSource = 'user_literal' | 'brain_generated' | 'screen_or_web';
+
+const EXTRA_CONFIRMABLE_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
+  {
+    pattern: /\b(vercel|netlify|railway|fly|flyctl|wrangler|firebase|serverless|sls|heroku|gcloud\s+app|az\s+webapp)\b.*\b(deploy|up|release|ship)\b/i,
+    reason: 'Deployment command requires explicit approval.',
+  },
+  {
+    pattern: /\b(vercel\s+--prod|railway\s+up|eas\s+(submit|update)|npm\s+run\s+deploy|pnpm\s+(run\s+)?deploy|yarn\s+deploy)\b/i,
+    reason: 'Deployment command requires explicit approval.',
+  },
+  {
+    pattern: /\b(npm|pnpm|yarn|cargo|dotnet\s+nuget|gem|poetry|uv)\s+publish\b/i,
+    reason: 'Package publish command requires explicit approval.',
+  },
+  {
+    pattern: /\b(twine\s+upload|gh\s+release\s+create)\b/i,
+    reason: 'Release/publish command requires explicit approval.',
+  },
+  {
+    pattern: /\bsc(\.exe)?\s+(config|delete|create|stop)\b/i,
+    reason: 'Windows service modification requires explicit approval.',
+  },
+  {
+    pattern: /(irm|invoke-restmethod)\s+.*\|\s*(iex|sh|bash|powershell|pwsh)/i,
+    reason: 'Download-and-execute command requires explicit approval.',
+  },
+];
+
+const SAFE_READONLY_OR_DEV_SEGMENT_PATTERNS: RegExp[] = [
+  /^git\s+(status|--version|-v|version|branch|log|diff|show|rev-parse|remote\s+-v)(\s+.*)?$/i,
+  /^node\s+(-v|--version)$/i,
+  /^(npm|pnpm|yarn|npx|python|py|flutter|cargo|go|dotnet|rustc|java|javac)\s+(-v|--version|version)$/i,
+  /^cd(\s+[^\r\n;&|`$<>]+)?$/i,
+  /^(ls|dir|pwd|whoami|hostname)(\s+[^\r\n;&|`$<>]+)?$/i,
+  /^echo\s+[^\r\n;&|`$<>]+$/i,
+  /^(npm|pnpm|yarn)\s+(run\s+)?(dev|start|test|lint|typecheck|check|build)(\s+.*)?$/i,
+  /^npx\s+tsc(\s+--noEmit)?$/i,
+  /^adb\s+(devices|version)$/i,
+];
+
+/**
+ * Check whether EVERY segment of a (possibly chained) command is strictly a safe
+ * read-only or standard local dev command, with no subshells/redirections/dangerous ops.
+ */
+export function isSafeReadOnlyOrDevCommand(command: string): boolean {
+  const trimmed = (command || '').trim();
+  if (!trimmed) return false;
+  // Block command substitution, backticks, output redirection, or pipes into shells
+  if (/\$\(|`|>>?/.test(trimmed)) return false;
+
+  const segments = trimmed
+    .split(/\s*(?:&&|\|\||;|\r?\n)\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length === 0) return false;
+
+  for (const seg of segments) {
+    if (!SAFE_READONLY_OR_DEV_SEGMENT_PATTERNS.some((re) => re.test(seg))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Unified terminal command safety classification:
+ * - Hard-blocked OS/secret-exfil commands (format, diskpart, .env, -verb runas, net user):
+ *   ALWAYS blocked (`allowed: false`).
+ * - Destructive / deploy / publish / registry / download-and-exec commands ANYWHERE in the
+ *   whole command (e.g. "git status && rmdir x"): ALWAYS require high-risk confirmation.
+ * - Commands originating from screen or web content (`source: 'screen_or_web'`):
+ *   ALWAYS require high-risk confirmation.
+ * - Remote (phone) commands: ALWAYS require high-risk confirmation.
+ * - When `autoRunTerminalCommands === false`: ALWAYS require confirmation.
+ * - User-dictated exact commands (`source: 'user_literal'`) and safe read-only/dev commands
+ *   (even if model-chosen): run with NO approval when `autoRunTerminalCommands !== false`.
+ */
 export function classifyTerminalCommandSafety(
   command: string,
-  opts: { source: 'user_literal' | 'brain_generated'; isRemote?: boolean },
+  opts: {
+    source: TerminalCommandSource;
+    isRemote?: boolean;
+    autoRunTerminalCommands?: boolean;
+  },
 ): TerminalSafetyDecision {
   const trimmed = (command || '').trim();
   if (!trimmed) {
@@ -198,7 +281,7 @@ export function classifyTerminalCommandSafety(
       };
     }
   }
-  for (const rule of DESTRUCTIVE_CONFIRMABLE_PATTERNS) {
+  for (const rule of [...DESTRUCTIVE_CONFIRMABLE_PATTERNS, ...EXTRA_CONFIRMABLE_PATTERNS]) {
     if (rule.pattern.test(trimmed)) {
       return {
         allowed: true,
@@ -209,6 +292,15 @@ export function classifyTerminalCommandSafety(
       };
     }
   }
+  if (opts.source === 'screen_or_web') {
+    return {
+      allowed: true,
+      requiresConfirmation: true,
+      risk: 'high',
+      destructive: false,
+      reason: `أمر مأخوذ من الشاشة أو الويب يتطلب موافقتك قبل التشغيل: ${trimmed}`,
+    };
+  }
   if (opts.isRemote) {
     return {
       allowed: true,
@@ -218,21 +310,39 @@ export function classifyTerminalCommandSafety(
       reason: `أمر تيرمينال قادم من الموبايل يتطلب موافقة على الكمبيوتر: ${trimmed}`,
     };
   }
-  if (opts.source === 'brain_generated') {
+  if (opts.autoRunTerminalCommands === false) {
     return {
       allowed: true,
       requiresConfirmation: true,
       risk: 'low',
       destructive: false,
-      reason: `تأكيد تنفيذ الأمر المقترح في التيرمينال: ${trimmed}`,
+      reason: `التشغيل التلقائي لأوامر التيرمينال معطّل — تأكيد تنفيذ: ${trimmed}`,
+    };
+  }
+  if (opts.source === 'user_literal') {
+    return {
+      allowed: true,
+      requiresConfirmation: false,
+      risk: 'low',
+      destructive: false,
+      reason: 'أمر مباشر من المستخدم.',
+    };
+  }
+  if (isSafeReadOnlyOrDevCommand(trimmed)) {
+    return {
+      allowed: true,
+      requiresConfirmation: false,
+      risk: 'low',
+      destructive: false,
+      reason: 'أمر قراءة أو تطوير آمن.',
     };
   }
   return {
     allowed: true,
-    requiresConfirmation: false,
+    requiresConfirmation: true,
     risk: 'low',
     destructive: false,
-    reason: 'أمر مباشر من المستخدم.',
+    reason: `تأكيد تنفيذ الأمر المقترح في التيرمينال: ${trimmed}`,
   };
 }
 
@@ -272,12 +382,31 @@ async function getProcessNameByPidDefault(pid: number): Promise<string | null> {
   }
 }
 
-async function countShellChildProcesses(): Promise<number> {
+/**
+ * Count shell processes (powershell/pwsh/cmd/bash/wsl) owned by the target IDE process
+ * (checking up to 4 ancestor levels to traverse VS Code's ptyHost / conpty / OpenConsole).
+ * Never counts unrelated Windows Terminal or Devuse's own psWorker.
+ */
+export async function countIdeShellChildProcesses(ideProcessName: string): Promise<number> {
+  const safeProc = ideProcessName.replace(/[^A-Za-z0-9_.-]/g, '');
+  if (!safeProc) return 0;
+  const script = [
+    `$idePids = @{}; foreach($pr in @(Get-Process -Name '${safeProc}' -ErrorAction SilentlyContinue)){ $idePids[[int]$pr.Id]=$true };`,
+    'if($idePids.Count -eq 0){ Write-Output 0 } else {',
+    '  $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Select-Object ProcessId,ParentProcessId,Name);',
+    '  $parentMap = @{}; foreach($w in $all){ $parentMap[[int]$w.ProcessId]=[int]$w.ParentProcessId };',
+    '  $count = 0;',
+    '  foreach($w in $all){',
+    '    if($w.Name -notmatch "^(powershell|pwsh|cmd|bash|wsl)\\.exe$"){ continue };',
+    '    $cur = [int]$w.ParentProcessId; $hop = 0; $owned = $false;',
+    '    while($cur -gt 0 -and $hop -lt 5){ if($idePids.ContainsKey($cur)){ $owned = $true; break }; if($parentMap.ContainsKey($cur)){ $cur = $parentMap[$cur] } else { break }; $hop++ };',
+    '    if($owned){ $count++ }',
+    '  };',
+    '  Write-Output $count',
+    '}',
+  ].join(' ');
   try {
-    const out = await runInPsWorker(
-      '@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match "^(powershell|pwsh|cmd|bash|conhost|wsl)$" }).Count',
-      3500,
-    );
+    const out = await runInPsWorker(script, 5000);
     const n = Number(out.trim());
     return Number.isFinite(n) ? n : 0;
   } catch {
@@ -285,10 +414,73 @@ async function countShellChildProcesses(): Promise<number> {
   }
 }
 
+function findVsCodeExecutable(): string | null {
+  const localAppData = process.env.LOCALAPPDATA || '';
+  const candidates = [
+    localAppData ? path.join(localAppData, 'Programs', 'Microsoft VS Code', 'Code.exe') : '',
+    'C:\\Program Files\\Microsoft VS Code\\Code.exe',
+    'C:\\Program Files (x86)\\Microsoft VS Code\\Code.exe',
+  ].filter(Boolean);
+  return candidates.find((p) => fs.existsSync(p)) ?? null;
+}
+
 /**
- * Deterministically focus the target IDE window (asking if multiple project windows are open),
- * ensure English keyboard layout, open a NEW terminal (never a blind toggle), and verify
- * that a new shell process was actually spawned (shellsAfter > shellsBefore).
+ * Send Ctrl+Shift+` (physical VK_OEM_3 = 0xC0) via Win32 keybd_event WITHOUT pressing Alt+Shift
+ * (so VS Code's menu bar never steals focus, regardless of Arabic/English layout).
+ */
+async function sendCtrlShiftGraveWin32(): Promise<{ ok: boolean; summary: string }> {
+  try {
+    await runInPsWorker(
+      '[DevuseWin.Native]::keybd_event(0x11,0,0,0); [DevuseWin.Native]::keybd_event(0x10,0,0,0); [DevuseWin.Native]::keybd_event(0xC0,0,0,0); Start-Sleep -Milliseconds 60; [DevuseWin.Native]::keybd_event(0xC0,0,2,0); [DevuseWin.Native]::keybd_event(0x10,0,2,0); [DevuseWin.Native]::keybd_event(0x11,0,2,0);',
+      4000,
+    );
+    return { ok: true, summary: 'Sent Ctrl+Shift+` via Win32 keybd_event.' };
+  } catch (err) {
+    return { ok: false, summary: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Layout-independent Command Palette fallback:
+ * Press F1 (works in Arabic and English), paste "Terminal: Create New Terminal" via clipboard + Ctrl+V
+ * (restoring prior clipboard), wait for filter, and press Enter.
+ */
+async function openTerminalViaCommandPalette(): Promise<{ ok: boolean; summary: string }> {
+  const cmdName = 'Terminal: Create New Terminal';
+  const b64Cmd = Buffer.from(cmdName, 'utf8').toString('base64');
+  const script = [
+    'Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue;',
+    '$prev = ""; try { $t = [System.Windows.Forms.Clipboard]::GetText(); if($null -ne $t){ $prev = $t } } catch {};',
+    'try {',
+    '  [DevuseWin.Native]::keybd_event(0x70,0,0,0); Start-Sleep -Milliseconds 50; [DevuseWin.Native]::keybd_event(0x70,0,2,0);',
+    '  Start-Sleep -Milliseconds 480;',
+    `  [System.Windows.Forms.Clipboard]::SetText([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64Cmd}')));`,
+    '  Start-Sleep -Milliseconds 60;',
+    '  [DevuseWin.Native]::keybd_event(0x11,0,0,0); [DevuseWin.Native]::keybd_event(0x56,0,0,0); Start-Sleep -Milliseconds 50; [DevuseWin.Native]::keybd_event(0x56,0,2,0); [DevuseWin.Native]::keybd_event(0x11,0,2,0);',
+    '  Start-Sleep -Milliseconds 520;',
+    '  [DevuseWin.Native]::keybd_event(0x0D,0,0,0); Start-Sleep -Milliseconds 50; [DevuseWin.Native]::keybd_event(0x0D,0,2,0);',
+    '  @{ok=$true}|ConvertTo-Json -Compress',
+    '} finally {',
+    '  try { if($prev.Length -eq 0){ [System.Windows.Forms.Clipboard]::Clear() } else { [System.Windows.Forms.Clipboard]::SetText($prev) } } catch {}',
+    '}',
+  ].join(' ');
+  try {
+    const out = await runInPsWorker(script, 6000);
+    const parsed = JSON.parse(out || '{}') as { ok?: boolean };
+    return {
+      ok: parsed.ok === true,
+      summary: parsed.ok === true ? 'Triggered Command Palette: Terminal: Create New Terminal.' : 'Command Palette failed.',
+    };
+  } catch (err) {
+    return { ok: false, summary: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Deterministically focus the target IDE window (launching VS Code if closed, restoring if minimized,
+ * asking if multiple project windows are open), open a NEW integrated terminal via shortcut,
+ * fall back to Command Palette ("Terminal: Create New Terminal") if the shortcut did not spawn a shell,
+ * and verify that a new IDE-owned shell process actually opened (shellsAfter > shellsBefore).
  */
 export async function openIdeTerminal(
   opts: {
@@ -301,7 +493,33 @@ export async function openIdeTerminal(
     await assertVisibleAndActive('فتح التيرمينال في المحرر');
   }
   const ideFilter = normalizeIdeFamily(opts.ide);
-  const windows = await (deps.listOpenIdeWindowsFn ?? listOpenIdeWindows)(ideFilter);
+  const listFn = deps.listOpenIdeWindowsFn ?? listOpenIdeWindows;
+  let windows = await listFn(ideFilter);
+
+  // If VS Code is closed (and we're not in a mocked unit test), launch it and wait for its window.
+  let justLaunched = false;
+  if (windows.length === 0 && ideFilter === 'vscode' && !deps.listOpenIdeWindowsFn) {
+    const exe = findVsCodeExecutable();
+    if (exe) {
+      try {
+        const child = spawn(exe, [], { detached: true, stdio: 'ignore', shell: false });
+        child.unref();
+        justLaunched = true;
+        const launchStart = Date.now();
+        while (Date.now() - launchStart < 14_000) {
+          await new Promise((r) => setTimeout(r, 600));
+          windows = await listFn('vscode');
+          if (windows.length > 0) break;
+        }
+        if (windows.length > 0) {
+          // Give Electron workbench time to finish loading keyboard/command-palette handlers
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+      } catch {
+        // fall through to ide_not_open
+      }
+    }
+  }
 
   if (windows.length === 0) {
     return {
@@ -348,60 +566,91 @@ export async function openIdeTerminal(
   }
 
   const spec = IDE_SPECS[target.ide];
-  const countShells = deps.countShellsFn ?? countShellChildProcesses;
-  const shellsBefore = await countShells();
-  const pressFn = deps.pressKeysFn ?? ((k: string) => withEnglishKeyboard(() => pressKeys(k)));
-  const keyRes = await pressFn(spec.newTerminalKey);
-  if (!keyRes.ok) {
-    return {
-      ok: false,
-      ide: target.ide,
-      windowTitle: target.title,
-      shortcutUsed: spec.newTerminalKey,
-      terminalFocused: false,
-      reason: keyRes.reason,
-      summary: keyRes.summary,
-    };
-  }
-
-  // Poll up to 4.5s for the IDE to finish spawning the new shell process
-  // (VS Code / Cursor can take 1.5-4s while the workbench is still booting).
   const isMocked = Boolean(deps.countShellsFn);
-  const maxPolls = isMocked ? 1 : 10;
-  const pollIntervalMs = isMocked ? 50 : 450;
-  let fgAfter: ForegroundInfo | null = null;
-  let shellsAfter = shellsBefore;
-  let newShellSpawned = false;
+  const countShells = deps.countShellsFn ?? (() => countIdeShellChildProcesses(target.processName));
+  const shellsBefore = await countShells();
 
-  for (let i = 0; i < maxPolls; i += 1) {
-    await new Promise((r) => setTimeout(r, i === 0 && !isMocked ? 800 : pollIntervalMs));
-    fgAfter = await (deps.getForegroundWindow ?? getForegroundWindowInfo)();
-    shellsAfter = await countShells();
-    if (shellsAfter > shellsBefore) {
-      newShellSpawned = true;
-      break;
+  const pollForNewShell = async (maxPolls: number, initialDelayMs: number): Promise<{ spawned: boolean; fgAfter: ForegroundInfo | null }> => {
+    let fgAfter: ForegroundInfo | null = null;
+    for (let i = 0; i < maxPolls; i += 1) {
+      await new Promise((r) => setTimeout(r, i === 0 ? initialDelayMs : (isMocked ? 50 : 450)));
+      fgAfter = await (deps.getForegroundWindow ?? getForegroundWindowInfo)();
+      const shellsAfter = await countShells();
+      if (shellsAfter > shellsBefore) {
+        return { spawned: true, fgAfter };
+      }
+    }
+    return { spawned: false, fgAfter };
+  };
+
+  // Attempt 1: Keyboard shortcut (Win32 Ctrl+Shift+` for VS Code/Cursor/Antigravity without Alt+Shift)
+  let methodUsed = spec.newTerminalKey;
+  if (deps.pressKeysFn) {
+    const keyRes = await deps.pressKeysFn(spec.newTerminalKey);
+    if (!keyRes.ok) {
+      return {
+        ok: false,
+        ide: target.ide,
+        windowTitle: target.title,
+        shortcutUsed: spec.newTerminalKey,
+        terminalFocused: false,
+        reason: keyRes.reason,
+        summary: keyRes.summary,
+      };
+    }
+  } else if (spec.newTerminalKey === 'Ctrl+Shift+`') {
+    await sendCtrlShiftGraveWin32();
+  } else {
+    const keyRes = await pressKeys(spec.newTerminalKey);
+    if (!keyRes.ok) {
+      return {
+        ok: false,
+        ide: target.ide,
+        windowTitle: target.title,
+        shortcutUsed: spec.newTerminalKey,
+        terminalFocused: false,
+        reason: keyRes.reason,
+        summary: keyRes.summary,
+      };
     }
   }
-  if (newShellSpawned && !isMocked) {
-    // Give the freshly spawned shell prompt a brief moment to initialize before typing.
-    await new Promise((r) => setTimeout(r, 500));
+
+  let pollRes = await pollForNewShell(isMocked ? 1 : (justLaunched ? 8 : 5), isMocked ? 50 : 750);
+
+  // Attempt 2 (Fallback): Command Palette ("Terminal: Create New Terminal") via F1 + clipboard paste
+  if (
+    !pollRes.spawned &&
+    !isMocked &&
+    (target.ide === 'vscode' || target.ide === 'cursor' || target.ide === 'antigravity')
+  ) {
+    await (deps.ensureForegroundFn ?? ensureForeground)({ pid: target.pid });
+    await new Promise((r) => setTimeout(r, 200));
+    await openTerminalViaCommandPalette();
+    methodUsed = 'command_palette:Terminal: Create New Terminal';
+    pollRes = await pollForNewShell(9, 800);
   }
+
+  if (pollRes.spawned && !isMocked) {
+    await new Promise((r) => setTimeout(r, 450));
+  }
+
   const stillFocused = Boolean(
-    fgAfter && fgAfter.hwnd !== 0 && (fgAfter.pid === target.pid || fgAfter.pid > 0),
+    pollRes.fgAfter &&
+      pollRes.fgAfter.hwnd !== 0 &&
+      (pollRes.fgAfter.pid === target.pid || pollRes.fgAfter.pid > 0),
   );
-  // Strict verification: a new shell process MUST have spawned (never >=)
-  const terminalVerified = stillFocused && newShellSpawned;
+  const terminalVerified = stillFocused && pollRes.spawned;
 
   return {
     ok: terminalVerified,
     ide: target.ide,
     windowTitle: target.title,
-    shortcutUsed: spec.newTerminalKey,
+    shortcutUsed: methodUsed,
     terminalFocused: terminalVerified,
     reason: terminalVerified ? undefined : 'terminal_not_verified',
     summary: terminalVerified
-      ? `تم فتح تيرمينال جديد في ${spec.label} (${spec.newTerminalKey}) والتأكد من تشغيل الـ Shell بنجاح.`
-      : `ضغطت ${spec.newTerminalKey} في ${spec.label} لكن لم يتم رصد فتح تيرمينال جديد.`,
+      ? `تم فتح تيرمينال جديد في ${spec.label} (${methodUsed}) والتأكد من تشغيل الـ Shell بنجاح.`
+      : `حاولت فتح التيرمينال في ${spec.label} (الاختصار + Command Palette) لكن لم يتم رصد تشغيل Shell جديد.`,
   };
 }
 

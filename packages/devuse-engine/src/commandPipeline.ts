@@ -780,6 +780,7 @@ export async function runCommandPipeline(
         const res = await askInApp({
           targetApp: String(task.args.app ?? ''),
           question: String(task.args.question ?? ''),
+          submit: task.args.submit === true,
           readReply: task.args.readReply === true,
           baseURL: options.vlmBaseUrl,
           apiKey: options.vlmApiKey,

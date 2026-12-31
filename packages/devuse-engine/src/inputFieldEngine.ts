@@ -100,8 +100,8 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  */
 export async function inspectFocusedInputViaUia(): Promise<UiaInputFieldInfo> {
   const script = [
-    'Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms -ErrorAction SilentlyContinue',
-    '$el=[System.Windows.Automation.AutomationElement]::FocusedElement',
+    'Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms -ErrorAction SilentlyContinue;',
+    '$el=[System.Windows.Automation.AutomationElement]::FocusedElement;',
     'if(-not $el){ @{found=$false}|ConvertTo-Json -Compress } else {',
     '  try {',
     '    $ct=$el.Current.ControlType.ProgrammaticName;',
@@ -161,8 +161,8 @@ export async function readFocusedInputValueViaUia(): Promise<string | null> {
 export async function findInputFieldViaUia(fieldHint?: string): Promise<UiaInputFieldInfo> {
   const cleanHint = (fieldHint || '').trim().slice(0, 100);
   const script = [
-    'Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms -ErrorAction SilentlyContinue',
-    '$fg=[DevuseWin.Native]::GetForegroundWindow()',
+    'Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms -ErrorAction SilentlyContinue;',
+    '$fg=[DevuseWin.Native]::GetForegroundWindow();',
     'if($fg -eq [IntPtr]::Zero){ @{items=@();w=0;h=0}|ConvertTo-Json -Compress } else {',
     '  $sb=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;',
     '  $root=[System.Windows.Automation.AutomationElement]::FromHandle($fg);',
@@ -502,7 +502,8 @@ export async function typeIntoFieldVerified(
     const afterImg = deps.captureScreen ? await deps.captureScreen().catch(() => undefined) : undefined;
     const visualDiff = !clipboardMismatch && hasVisualScreenDiff(beforeImg, afterImg);
 
-    const verified = uiaMatched || clipboardMatched || visualDiff;
+    const readbackVerified = uiaMatched || clipboardMatched;
+    const anyEvidence = readbackVerified || visualDiff;
     const verificationMethod: VerifiedTypingResult['verificationMethod'] = uiaMatched
       ? 'uia_text_match'
       : clipboardMatched
@@ -532,7 +533,7 @@ export async function typeIntoFieldVerified(
     }
 
     // If neither UIA nor clipboard nor visual diff confirmed typing, retry once with vision refocus
-    if (!verified && (beforeVal !== null || (beforeImg && afterImg))) {
+    if (!anyEvidence && (beforeVal !== null || (beforeImg && afterImg))) {
       if (attempt === 1) continue;
       return {
         ok: false,
@@ -581,7 +582,9 @@ export async function typeIntoFieldVerified(
       }
     }
 
-    const finalVerdict: VerifiedTypingResult['verdict'] = verified ? 'VERIFIED' : 'UNVERIFIED';
+    // Typing is VERIFIED ONLY when read back from the target field (UIA or clipboard).
+    // A screen diff alone is strictly UNVERIFIED.
+    const finalVerdict: VerifiedTypingResult['verdict'] = readbackVerified ? 'VERIFIED' : 'UNVERIFIED';
     return {
       ok: true,
       verdict: finalVerdict,
@@ -589,11 +592,11 @@ export async function typeIntoFieldVerified(
       fieldFocusedVia,
       submitted: opts.submit ? submitted : undefined,
       retries,
-      summary: verified
+      summary: readbackVerified
         ? opts.submit
           ? `تمت الكتابة داخل الحقل الصحيح والتحقق منها (${verificationMethod}) وإرسالها ✅.`
           : `تمت الكتابة داخل الحقل الصحيح والتحقق منها (${verificationMethod}) ✅.`
-        : 'تم إرسال الكتابة (بدون إشارة تحقق محلية متاحة).',
+        : 'تم إرسال الكتابة (غير متحقق بقراءة النص من الحقل — UNVERIFIED).',
     };
   }
 

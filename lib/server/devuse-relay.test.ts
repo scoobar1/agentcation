@@ -117,3 +117,26 @@ test('Phase 7: relay prevents duplicate submit IDs and enforces confirmation exp
   assert.equal(validConfirm.status, 200)
   assert.equal(validConfirm.body.accepted, true)
 })
+
+test('P0: relay strips screenshot thumbnails and imageDataUrl from desktop events', () => {
+  resetRelayForTest()
+  const t0 = 6_000_000
+  handleDesktopPoll('u-thumb', 'win-1', 'MyPC', t0)
+  handleDesktopEvent(
+    'u-thumb',
+    'win-1',
+    {
+      type: 'describe_result',
+      id: 'c-img',
+      text: 'Screen summary',
+      thumbnailDataUrl: 'data:image/jpeg;base64,AAAA',
+      imageDataUrl: 'data:image/jpeg;base64,BBBB',
+    },
+    t0 + 100,
+  )
+  const status = getMobileStatusAndEvents('u-thumb', 0, t0 + 200)
+  assert.equal(status.events.length, 1)
+  assert.equal(status.events[0]?.event.text, 'Screen summary')
+  assert.equal('thumbnailDataUrl' in (status.events[0]?.event ?? {}), false)
+  assert.equal('imageDataUrl' in (status.events[0]?.event ?? {}), false)
+})

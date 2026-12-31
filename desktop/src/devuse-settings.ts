@@ -53,6 +53,7 @@ export class NativeDevuseSettingsStore implements SettingsAdapter {
       visionConsentGranted: false,
       preferredChromeProfile: undefined,
       remoteControlEnabled: true,
+      autoRunTerminalCommands: true,
     }
     try {
       if (!fs.existsSync(this.filePath)) return defaults
@@ -72,6 +73,7 @@ export class NativeDevuseSettingsStore implements SettingsAdapter {
             ? parsed.preferredChromeProfile.trim()
             : undefined,
         remoteControlEnabled: parsed.remoteControlEnabled !== false,
+        autoRunTerminalCommands: parsed.autoRunTerminalCommands !== false,
       }
     } catch {
       return defaults

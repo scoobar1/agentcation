@@ -155,8 +155,13 @@ export function handleDesktopEvent(
     b.pendingConfirmations.delete(evId)
   }
 
+  // Strip any screenshot thumbnails/images before storing or forwarding via mobile relay
+  const sanitizedEvent: Record<string, unknown> = { ...event }
+  delete sanitizedEvent.thumbnailDataUrl
+  delete sanitizedEvent.imageDataUrl
+
   const seq = b.nextSeq++
-  b.events.push({ seq, event })
+  b.events.push({ seq, event: sanitizedEvent })
   if (b.events.length > MAX_EVENTS_PER_USER) {
     b.events.splice(0, b.events.length - MAX_EVENTS_PER_USER)
   }

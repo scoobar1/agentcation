@@ -49,6 +49,7 @@ import {
   type WindowPlacementSlot,
 } from './winInput';
 import {
+  assertVisibleAndActive,
   beginUserSession,
   clampArmingDelayMs,
   endUserSession,
@@ -369,6 +370,63 @@ export function createDevuseEngine(
           const parsedClick = !isDescribeRequest ? parseColloquialClick(input.text) : null;
           const isVisualClickRequest = Boolean(parsedClick);
 
+          if (isDescribeRequest && adapters.disableDescribeScreen) {
+            queue.push({
+              type: 'result',
+              id: input.id,
+              ok: false,
+              summary: 'not available in this version',
+            });
+            return;
+          }
+
+          // Enforce visibility gate & ONE arming countdown before ANY click, capture, or launch.
+          beginUserSession(input.text.slice(0, 64), {
+            totalSteps: 1,
+            armingDelayMs: 0,
+          });
+          await assertVisibleAndActive(input.text.slice(0, 64));
+
+          if (armingDelayMs > 0) {
+            let remaining = armingDelayMs;
+            while (remaining > 0) {
+              if (controller.signal.aborted) {
+                queue.push({
+                  type: 'result',
+                  id: input.id,
+                  ok: false,
+                  summary: 'Cancelled before execution.',
+                });
+                return;
+              }
+              queue.push({ type: 'arming', id: input.id, remainingMs: remaining });
+              const slice = Math.min(1000, remaining);
+              await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, slice);
+                controller.signal.addEventListener(
+                  'abort',
+                  () => {
+                    clearTimeout(timer);
+                    resolve();
+                  },
+                  { once: true },
+                );
+              });
+              remaining -= slice;
+            }
+          }
+
+          if (controller.signal.aborted) {
+            queue.push({
+              type: 'result',
+              id: input.id,
+              ok: false,
+              summary: 'Cancelled by user.',
+            });
+            return;
+          }
+          await assertVisibleAndActive(input.text.slice(0, 64));
+
           if (isVisualClickRequest && parsedClick && adapters.model?.locate && adapters.capture?.capturePrimaryScreenDataUrl && adapters.clickAt) {
             const hasConsent = settings?.visionConsentGranted === true;
             if (!hasConsent) {
@@ -657,50 +715,6 @@ export function createDevuseEngine(
                   ? `تم فتح كروم بحساب ${chromeRes.profileName}`
                   : 'تم فتح جوجل كروم.'
                 : chromeRes.reason || 'تعذر فتح جوجل كروم.',
-            });
-            return;
-          }
-
-          beginUserSession(input.text.slice(0, 64), {
-            totalSteps: 1,
-            armingDelayMs,
-          });
-
-          if (armingDelayMs > 0) {
-            let remaining = armingDelayMs;
-            while (remaining > 0) {
-              if (controller.signal.aborted) {
-                queue.push({
-                  type: 'result',
-                  id: input.id,
-                  ok: false,
-                  summary: 'Cancelled before execution.',
-                });
-                return;
-              }
-              queue.push({ type: 'arming', id: input.id, remainingMs: remaining });
-              const slice = Math.min(1000, remaining);
-              await new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, slice);
-                controller.signal.addEventListener(
-                  'abort',
-                  () => {
-                    clearTimeout(timer);
-                    resolve();
-                  },
-                  { once: true },
-                );
-              });
-              remaining -= slice;
-            }
-          }
-
-          if (controller.signal.aborted) {
-            queue.push({
-              type: 'result',
-              id: input.id,
-              ok: false,
-              summary: 'Cancelled by user.',
             });
             return;
           }
@@ -1552,6 +1566,7 @@ export function createDevuseEngine(
                   if (toolName === 'ask_in_app') {
                     const targetApp = String(task.args.targetApp ?? 'chatgpt');
                     const question = String(task.args.question ?? '');
+                    const submit = task.args.submit === true;
                     const readReply = task.args.readReply === true;
                     let hasVisionConsent = settings?.visionConsentGranted === true;
                     if (!hasVisionConsent && adapters.requestVisionConsent && !adapters.disableDescribeScreen) {
@@ -1585,7 +1600,7 @@ export function createDevuseEngine(
                     );
                     const explicitWeb = /(?:في\s+المتصفح|على\s+المتصفح|كروم|chrome|browser|web|موقع)/i.test(input.text);
                     const askRes = await askInApp(
-                      { targetApp, question, readReply, preferWeb: explicitWeb ? true : undefined, signal: controller.signal },
+                      { targetApp, question, submit, readReply, preferWeb: explicitWeb ? true : undefined, signal: controller.signal },
                       {
                         ...realAskInAppDeps,
                         inputFieldDeps: inputDeps,
@@ -1708,13 +1723,18 @@ export function createDevuseEngine(
                   }
                   if (toolName === 'terminal_run') {
                     const cmd = String(task.args.command ?? '').trim();
+                    const userDictated =
+                      cmd.length > 0 && input.text.toLowerCase().includes(cmd.toLowerCase());
                     const source =
-                      task.args.source === 'user_literal' && input.text.includes(cmd)
-                        ? 'user_literal'
-                        : 'brain_generated';
+                      task.args.source === 'screen_or_web'
+                        ? 'screen_or_web'
+                        : userDictated
+                          ? 'user_literal'
+                          : 'brain_generated';
                     const safety = classifyTerminalCommandSafety(cmd, {
                       source,
                       isRemote: input.isRemote === true,
+                      autoRunTerminalCommands: settings?.autoRunTerminalCommands !== false,
                     });
                     if (!safety.allowed) {
                       return {
