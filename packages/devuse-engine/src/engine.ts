@@ -1080,10 +1080,14 @@ export function createDevuseEngine(
               });
               const hasTiling = gwTasks.some((t) => String(t.tool) === 'arrange_windows');
               const shouldAutoMaximize = hasInteractiveFollowUp && !hasTiling;
+              let ideTerminalVerified = false;
 
               const runGatewayTask = async (task: Task) => {
                   const toolName = String(task.tool);
                   traceTools.push(toolName);
+                  if (toolName === 'open_app' || toolName === 'focus_app' || toolName === 'open_url') {
+                    ideTerminalVerified = false;
+                  }
                   if (toolName === 'maximize_window') {
                     const hint = typeof task.args.app === 'string' ? task.args.app : undefined;
                     const mr = await maximizeWindow(hint);
@@ -1692,31 +1696,37 @@ export function createDevuseEngine(
                           ide: typeof task.args.ide === 'string' ? task.args.ide : undefined,
                           projectHint: picked.trim(),
                         });
+                        const verified = Boolean(retryTerm.ok && retryTerm.terminalFocused);
+                        ideTerminalVerified = verified;
                         return {
-                          ok: retryTerm.ok,
+                          ok: verified,
+                          verdict: verified ? ('VERIFIED' as const) : ('FAILED' as const),
                           strategyUsed: `open_ide_terminal:${retryTerm.shortcutUsed ?? 'ide'}`,
                           route: 'index',
                           detail: retryTerm.summary,
-                          reason: retryTerm.reason,
+                          reason: verified ? undefined : (retryTerm.reason ?? 'terminal_not_verified'),
                           outcome: {
-                            launched: retryTerm.ok,
-                            foreground: retryTerm.ok,
-                            ready: retryTerm.terminalFocused,
+                            launched: verified,
+                            foreground: verified,
+                            ready: verified,
                             strategy: 'open_ide_terminal',
                           },
                         };
                       }
                     }
+                    const verified = Boolean(termRes.ok && termRes.terminalFocused);
+                    ideTerminalVerified = verified;
                     return {
-                      ok: termRes.ok,
+                      ok: verified,
+                      verdict: verified ? ('VERIFIED' as const) : ('FAILED' as const),
                       strategyUsed: `open_ide_terminal:${termRes.shortcutUsed ?? 'ide'}`,
                       route: 'index',
                       detail: termRes.summary,
-                      reason: termRes.reason,
+                      reason: verified ? undefined : (termRes.reason ?? 'terminal_not_verified'),
                       outcome: {
-                        launched: termRes.ok,
-                        foreground: termRes.ok,
-                        ready: termRes.terminalFocused,
+                        launched: verified,
+                        foreground: verified,
+                        ready: verified,
                         strategy: 'open_ide_terminal',
                       },
                     };
@@ -1757,6 +1767,24 @@ export function createDevuseEngine(
                           detail: 'تم إلغاء تنفيذ أمر التيرمينال بناءً على قرارك أو انتهاء مهلة التأكيد.',
                         };
                       }
+                    }
+                    if (!ideTerminalVerified) {
+                      return {
+                        ok: false,
+                        verdict: 'FAILED' as const,
+                        strategyUsed: 'terminal_run',
+                        route: 'terminal',
+                        reason: 'terminal_not_verified',
+                        detail:
+                          'لم يتم التحقق من فتح التيرمينال داخل المحرر — أوقفت تنفيذ الأمر لتجنب الكتابة في مكان خاطئ.',
+                        outcome: {
+                          launched: false,
+                          foreground: false,
+                          ready: false,
+                          strategy: 'terminal_run',
+                          reason: 'terminal_not_verified',
+                        },
+                      };
                     }
                     const runRes = await runInIdeTerminal(cmd);
                     return {

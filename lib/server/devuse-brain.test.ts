@@ -610,3 +610,50 @@ test('P0: Brain prompt instructs submit:true for "Ask ChatGPT X" and submit:fals
   const tasks = (res.body.plan as { tasks?: Array<{ args?: Record<string, unknown> }> })?.tasks
   assert.equal(tasks?.[0]?.args?.submit, true)
 })
+
+test('Brain prompt has zero examples opening a terminal with press_keys', async () => {
+  resetBrainStateForTest()
+  let capturedSystemPrompt = ''
+  const { deps } = makeDeps({
+    callProvider: async (input) => {
+      capturedSystemPrompt = input.systemPrompt
+      return {
+        rawText: JSON.stringify({
+          tasks: [{ id: 't1', tool: 'open_ide_terminal', args: { ide: 'vscode' } }],
+        }),
+        promptTokens: 40,
+        completionTokens: 20,
+      }
+    },
+  })
+
+  const res = await handleBrainPlan(
+    {
+      userId: 'u-term-examples',
+      rawBody: { taskType: 'plan', text: 'افتح الترمينال في التطبيق ده', clientVersion: '0.3.3' },
+    },
+    deps,
+    new SlidingWindowLimiter(20, 60_000),
+  )
+
+  assert.equal(res.status, 200)
+  const exampleLines = capturedSystemPrompt
+    .split(/\r?\n/)
+    .filter((line) => line.trim().startsWith('- "'))
+  const terminalExamples = exampleLines.filter((line) =>
+    /ترمينال|تيرمينال|terminal/i.test(line),
+  )
+  assert.equal(terminalExamples.length >= 4, true, 'Expected terminal few-shot examples in prompt')
+  for (const line of terminalExamples) {
+    assert.equal(
+      line.includes('"tool":"press_keys"'),
+      false,
+      `Terminal example must not use press_keys: ${line}`,
+    )
+    assert.equal(
+      line.includes('"tool":"open_ide_terminal"'),
+      true,
+      `Terminal example must use open_ide_terminal: ${line}`,
+    )
+  }
+})

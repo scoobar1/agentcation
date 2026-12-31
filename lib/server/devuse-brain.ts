@@ -518,7 +518,7 @@ Colloquial & typo examples:
 - "انزل تحت شوية" -> {"tasks":[{"id":"t1","tool":"scroll","args":{"direction":"down","amount":6}}]}
 - "دوس دبل كليك على مجلد المشاريع" -> {"tasks":[{"id":"t1","tool":"click_on_screen","args":{"target":"مجلد المشاريع","clickType":"double"}}]}
 - "اعمل ثلاث نقرات على السطر الاول" -> {"tasks":[{"id":"t1","tool":"click_on_screen","args":{"target":"السطر الاول","clickType":"triple"}}]}
-- "افتح الترمينال في التطبيق ده" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Ctrl","J"]}}]}
+- "افتح الترمينال في التطبيق ده" -> {"tasks":[{"id":"t1","tool":"open_ide_terminal","args":{}}]}
 - "افتح شات جي بي تي واساله عن افضل فريمورك للويب" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"chatgpt","question":"افضل فريمورك للويب","submit":true}}]}
 - "افتح جيميناي واساله عن خطة تعلم بايثون وقولي رد ايه" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"gemini","question":"خطة تعلم بايثون","submit":true,"readReply":true}}]}
 - "افتح كلود واساله عن الفرق بين REST و GraphQL" -> {"tasks":[{"id":"t1","tool":"ask_in_app","args":{"targetApp":"claude","question":"الفرق بين REST و GraphQL","submit":true}}]}
@@ -532,7 +532,7 @@ Colloquial & typo examples:
 - "احفظ الملف" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Ctrl","S"]}}]}
 - "نسق الكود" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Alt","Shift","F"]}}]}
 - "افتح الكوماند باليت في كرسر" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Ctrl","Shift","P"]}}]}
-- "افتح التيرمينال في المحرر" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Ctrl","J"]}}]}
+- "افتح التيرمينال في المحرر" -> {"tasks":[{"id":"t1","tool":"open_ide_terminal","args":{}}]}
 - "اعمل كومنت على السطر" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Ctrl","/"]}}]}
 - "خلي الكلام بولد في وورد" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Ctrl","B"]}}]}
 - "اجمع العمود في اكسل" -> {"tasks":[{"id":"t1","tool":"press_keys","args":{"keys":["Alt","="]}}]}

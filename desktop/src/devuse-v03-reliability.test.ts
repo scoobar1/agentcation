@@ -1098,3 +1098,53 @@ test('Bug 2: Terminal approval rules (dictated, read-only/dev, destructive/deplo
   })
   assert.equal(disabled.requiresConfirmation, true)
 })
+
+test('terminal_run refuses to type when open_ide_terminal was not verified and stops the chain', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'devuse-term-gate-'))
+  try {
+    const engine = createDevuseEngine({
+      paths: { getUserDataDir: () => tmpDir },
+      settings: {
+        getSettings: () => ({
+          armingDelayMs: 0,
+          allowedProjectDirs: [],
+          language: 'ar',
+          visionConsentGranted: false,
+          autoRunTerminalCommands: true,
+        }),
+      },
+      visibility: { isWidgetVisible: () => true, showWidget: () => undefined },
+      model: {
+        plan: async () => ({
+          ok: true,
+          plan: {
+            tasks: [
+              { id: 't1', tool: 'terminal_run', args: { command: 'git --version', source: 'user_literal' } },
+              { id: 't2', tool: 'terminal_run', args: { command: 'node --version', source: 'user_literal' } },
+            ],
+          },
+        }),
+      },
+    })
+
+    const events: EngineEvent[] = []
+    for await (const ev of engine.submitCommand({
+      id: 'cmd-term-no-open-1',
+      sessionId: 's-term-gate',
+      text: 'run git --version and node --version',
+    })) {
+      events.push(ev)
+    }
+
+    const failedStep = events.find((e) => e.type === 'step_failed' && e.taskId === 't1')
+    assert.ok(failedStep && failedStep.type === 'step_failed')
+    assert.equal(failedStep.outcome?.reason, 'terminal_not_verified')
+    // Second step must NOT have started because the chain stopped
+    const t2Started = events.some((e) => e.type === 'step_started' && e.taskId === 't2')
+    assert.equal(t2Started, false)
+    const finalRes = events.find((e) => e.type === 'result')
+    assert.equal(finalRes?.type === 'result' && finalRes.ok, false)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
