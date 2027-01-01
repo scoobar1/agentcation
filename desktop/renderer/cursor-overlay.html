@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+  <title>Devuse Orbit Pointer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      pointer-events: none;
+      user-select: none;
+      font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    :root {
+      --accent: #a78bfa;
+      --accent-2: #38bdf8;
+      --glow: rgba(139, 92, 246, 0.48);
+      --border-hi: rgba(196, 181, 253, 0.65);
+      --border-lo: rgba(56, 189, 248, 0.25);
+    }
+
+    /* Smooth luminous comet trail for 'moving' state */
+    .trail-dot {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 12px;
+      height: 12px;
+      margin-left: -6px;
+      margin-top: -6px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(224, 242, 254, 0.92) 0%, rgba(56, 189, 248, 0.55) 42%, rgba(139, 92, 246, 0.18) 72%, transparent 100%);
+      pointer-events: none;
+      opacity: 0;
+      transform: translate3d(-120px, -120px, 0) scale(0.5);
+      transition: opacity 200ms ease-out;
+      will-change: transform, opacity;
+      filter: blur(0.4px);
+    }
+
+    /* Dual shockwave click ripple anchored on the exact pointer tip */
+    .click-ripple-outer,
+    .click-ripple-inner,
+    .click-spark {
+      position: fixed;
+      top: 0;
+      left: 0;
+      border-radius: 50%;
+      pointer-events: none;
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+    .click-ripple-outer {
+      width: 64px;
+      height: 64px;
+      margin-left: -32px;
+      margin-top: -32px;
+      border: 2px solid rgba(56, 189, 248, 0.95);
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.65), inset 0 0 12px rgba(167, 139, 250, 0.45);
+    }
+    .click-ripple-inner {
+      width: 40px;
+      height: 40px;
+      margin-left: -20px;
+      margin-top: -20px;
+      border: 1.5px solid rgba(224, 231, 255, 0.95);
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.35) 0%, transparent 70%);
+    }
+    .click-spark {
+      width: 14px;
+      height: 14px;
+      margin-left: -7px;
+      margin-top: -7px;
+      background: radial-gradient(circle, #ffffff 0%, #38bdf8 55%, transparent 100%);
+    }
+    .click-ripple-outer.active {
+      animation: shockwaveOuter 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .click-ripple-inner.active {
+      animation: shockwaveInner 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .click-spark.active {
+      animation: tipFlash 320ms ease-out forwards;
+    }
+
+    @keyframes shockwaveOuter {
+      0% { transform: translate3d(var(--rx), var(--ry), 0) scale(0.18); opacity: 0.98; }
+      65% { opacity: 0.55; }
+      100% { transform: translate3d(var(--rx), var(--ry), 0) scale(1.42); opacity: 0; }
+    }
+    @keyframes shockwaveInner {
+      0% { transform: translate3d(var(--rx), var(--ry), 0) scale(0.25); opacity: 0.95; }
+      100% { transform: translate3d(var(--rx), var(--ry), 0) scale(1.18); opacity: 0; }
+    }
+    @keyframes tipFlash {
+      0% { transform: translate3d(var(--rx), var(--ry), 0) scale(0.4); opacity: 1; }
+      100% { transform: translate3d(var(--rx), var(--ry), 0) scale(2.1); opacity: 0; }
+    }
+
+    /* Main orbit pointer root — (0, 0) is the exact arrow tip */
+    #cursor-root {
+      position: fixed;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform, opacity;
+    }
+    #cursor-root.visible {
+      opacity: 1;
+    }
+
+    /* State palette variables */
+    #cursor-root[data-state="thinking"] {
+      --accent: #a78bfa;
+      --accent-2: #c084fc;
+      --glow: rgba(139, 92, 246, 0.55);
+      --border-hi: rgba(216, 180, 254, 0.72);
+      --border-lo: rgba(139, 92, 246, 0.28);
+    }
+    #cursor-root[data-state="moving"] {
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --glow: rgba(56, 189, 248, 0.52);
+      --border-hi: rgba(125, 211, 252, 0.72);
+      --border-lo: rgba(129, 140, 248, 0.28);
+    }
+    #cursor-root[data-state="click"] {
+      --accent: #38bdf8;
+      --accent-2: #e0f2fe;
+      --glow: rgba(56, 189, 248, 0.68);
+      --border-hi: rgba(186, 230, 253, 0.85);
+      --border-lo: rgba(56, 189, 248, 0.35);
+    }
+    #cursor-root[data-state="typing"] {
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --glow: rgba(99, 102, 241, 0.52);
+      --border-hi: rgba(165, 180, 252, 0.72);
+      --border-lo: rgba(56, 189, 248, 0.32);
+    }
+    #cursor-root[data-state="success"] {
+      --accent: #34d399;
+      --accent-2: #10b981;
+      --glow: rgba(16, 185, 129, 0.58);
+      --border-hi: rgba(110, 231, 183, 0.82);
+      --border-lo: rgba(16, 185, 129, 0.32);
+    }
+    #cursor-root[data-state="failed"] {
+      --accent: #f59e0b;
+      --accent-2: #ef4444;
+      --glow: rgba(239, 68, 68, 0.55);
+      --border-hi: rgba(252, 211, 77, 0.78);
+      --border-lo: rgba(239, 68, 68, 0.42);
+    }
+
+    #cursor-root[data-state="paused"] {
+      --accent: #fbbf24;
+      --accent-2: #94a3b8;
+      --glow: rgba(148, 163, 184, 0.3);
+      --border-hi: rgba(251, 191, 36, 0.55);
+      --border-lo: rgba(148, 163, 184, 0.25);
+    }
+    #cursor-root[data-state="paused"] .arrow-svg {
+      opacity: 0.6;
+      filter: grayscale(0.5) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5));
+    }
+    #cursor-root[data-state="paused"] .orbit-arc-group {
+      animation: orbitSpin 7s linear infinite;
+      opacity: 0.4;
+    }
+    #cursor-root[data-state="paused"] .ambient-aura {
+      opacity: 0.25;
+      animation: none;
+    }
+    #cursor-root[data-state="paused"] .icon-paused {
+      display: block;
+    }
+
+    .pointer-stage {
+      position: relative;
+      width: 52px;
+      height: 52px;
+      margin-left: -12px;
+      margin-top: -11px;
+    }
+
+    /* Soft ambient bloom behind the pointer */
+    .ambient-aura {
+      position: absolute;
+      left: 5px;
+      top: 5px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--glow) 0%, transparent 72%);
+      filter: blur(5px);
+      opacity: 0.75;
+      transition: background 220ms ease, opacity 220ms ease;
+      animation: auraBreathe 2.6s ease-in-out infinite;
+    }
+
+    /* Precision orbital light arc & status halo */
+    .orbit-svg {
+      position: absolute;
+      inset: 0;
+      width: 52px;
+      height: 52px;
+      overflow: visible;
+    }
+
+    .orbit-track {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.13);
+      stroke-width: 1.1;
+      transition: opacity 200ms ease;
+    }
+    #cursor-root[data-state="success"] .orbit-track,
+    #cursor-root[data-state="failed"] .orbit-track {
+      opacity: 0;
+    }
+
+    .orbit-arc-group {
+      transform-origin: 22px 22px;
+      animation: orbitSpin 2.3s linear infinite;
+    }
+    .orbit-arc-secondary {
+      transform-origin: 22px 22px;
+      animation: orbitSpinReverse 4.2s linear infinite;
+      opacity: 0;
+      transition: opacity 200ms ease;
+    }
+    #cursor-root[data-state="thinking"] .orbit-arc-group {
+      animation: orbitSpin 2.5s linear infinite;
+    }
+    #cursor-root[data-state="thinking"] .orbit-arc-secondary {
+      opacity: 0.65;
+    }
+    #cursor-root[data-state="moving"] .orbit-arc-group {
+      animation: orbitSpin 1.05s linear infinite;
+    }
+    #cursor-root[data-state="click"] .orbit-arc-group {
+      animation: orbitSpin 0.75s linear infinite;
+    }
+    #cursor-root[data-state="typing"] .orbit-arc-group {
+      animation: orbitSpin 1.75s linear infinite;
+    }
+    #cursor-root[data-state="success"] .orbit-arc-group,
+    #cursor-root[data-state="failed"] .orbit-arc-group {
+      animation: none;
+      opacity: 0;
+    }
+
+    .orbit-arc-path {
+      fill: none;
+      stroke: url(#arcGradViolet);
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      filter: drop-shadow(0 0 5px var(--glow));
+    }
+    #cursor-root[data-state="moving"] .orbit-arc-path,
+    #cursor-root[data-state="click"] .orbit-arc-path,
+    #cursor-root[data-state="typing"] .orbit-arc-path {
+      stroke: url(#arcGradCyan);
+    }
+
+    .orbit-head-spark {
+      fill: #ffffff;
+      filter: drop-shadow(0 0 4px var(--accent));
+    }
+
+    /* Solid glowing status ring for success (emerald) and failed (crimson-amber) */
+    .status-ring {
+      fill: none;
+      stroke-width: 2.4;
+      opacity: 0;
+      transform-origin: 22px 22px;
+      transform: scale(0.72);
+      transition: opacity 200ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #cursor-root[data-state="success"] .status-ring {
+      opacity: 1;
+      transform: scale(1);
+      stroke: url(#ringGradSuccess);
+      filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.8));
+    }
+    #cursor-root[data-state="failed"] .status-ring {
+      opacity: 1;
+      transform: scale(1);
+      stroke: url(#ringGradFailed);
+      filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.82));
+    }
+
+    /* Sculpted ~28px liquid-obsidian + iridescent-rim arrow pointer */
+    .arrow-svg {
+      position: absolute;
+      left: 9px;
+      top: 8px;
+      width: 28px;
+      height: 28px;
+      overflow: visible;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.58)) drop-shadow(0 0 6px var(--glow));
+      transform-origin: 3px 3px;
+      transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), filter 200ms ease;
+    }
+    #cursor-root[data-state="click"] .arrow-svg {
+      animation: arrowTap 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Flagship glassmorphic dynamic caption tag */
+    .caption-pill {
+      position: absolute;
+      left: 34px;
+      top: 26px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 310px;
+      height: 30px;
+      padding: 0 12px 0 9px;
+      border-radius: 10px 14px 14px 14px;
+      border: 1px solid transparent;
+      background:
+        linear-gradient(135deg, rgba(8, 10, 19, 0.97) 0%, rgba(2, 3, 8, 0.99) 100%) padding-box,
+        linear-gradient(135deg, var(--border-hi) 0%, var(--border-lo) 55%, rgba(255, 255, 255, 0.14) 100%) border-box;
+      color: #f8fafc;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      box-shadow:
+        0 14px 32px -4px rgba(0, 0, 0, 0.78),
+        0 3px 8px rgba(0, 0, 0, 0.5),
+        0 0 18px -5px var(--glow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      opacity: 0;
+      transform: translate3d(0, 4px, 0) scale(0.96);
+      transition:
+        opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 220ms ease;
+    }
+    .caption-pill.has-text {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    /* Subtle moving light sheen across the glass tag while thinking or typing */
+    .caption-pill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.11) 50%, transparent 80%);
+      transform: translateX(-120%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    #cursor-root[data-state="thinking"] .caption-pill::after,
+    #cursor-root[data-state="typing"] .caption-pill::after {
+      opacity: 1;
+      animation: glassSheen 2.4s ease-in-out infinite;
+    }
+
+    #cursor-root[data-state="success"] .caption-pill {
+      background:
+        linear-gradient(135deg, rgba(10, 28, 22, 0.94) 0%, rgba(7, 18, 15, 0.96) 100%) padding-box,
+        linear-gradient(135deg, rgba(110, 231, 183, 0.85) 0%, rgba(16, 185, 129, 0.35) 100%) border-box;
+      color: #ecfdf5;
+    }
+    #cursor-root[data-state="failed"] .caption-pill {
+      background:
+        linear-gradient(135deg, rgba(36, 15, 15, 0.95) 0%, rgba(22, 10, 12, 0.97) 100%) padding-box,
+        linear-gradient(135deg, rgba(252, 211, 77, 0.82) 0%, rgba(239, 68, 68, 0.5) 100%) border-box;
+      color: #fef3c7;
+      animation: failedNudge 340ms ease-in-out;
+    }
+
+    /* Smart viewport edge flipping */
+    #cursor-root.flip-left .caption-pill {
+      left: auto;
+      right: 46px;
+      border-radius: 14px 10px 14px 14px;
+    }
+    #cursor-root.flip-up .caption-pill {
+      top: -28px;
+      border-radius: 14px 14px 14px 10px;
+    }
+
+    /* State micro-icon slot inside the glass tag */
+    .state-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      height: 16px;
+    }
+
+    .badge-icon {
+      display: none;
+      width: 15px;
+      height: 15px;
+    }
+
+    /* Thinking spinner glyph */
+    #cursor-root[data-state="thinking"] .icon-thinking {
+      display: block;
+      animation: orbitSpin 1.4s linear infinite;
+    }
+    /* Moving chevron glyph */
+    #cursor-root[data-state="moving"] .icon-moving {
+      display: block;
+    }
+    /* Click target glyph */
+    #cursor-root[data-state="click"] .icon-click {
+      display: block;
+    }
+    /* Success check glyph */
+    #cursor-root[data-state="success"] .icon-success {
+      display: block;
+    }
+    /* Failed warning glyph */
+    #cursor-root[data-state="failed"] .icon-failed {
+      display: block;
+    }
+
+    /* Integrated 3 pulsing dots for typing state */
+    .typing-dots {
+      display: none;
+      align-items: center;
+      gap: 3.5px;
+      padding: 0 2px;
+    }
+    #cursor-root[data-state="typing"] .typing-dots {
+      display: inline-flex;
+    }
+    .typing-dots span {
+      width: 4.5px;
+      height: 4.5px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 6px rgba(56, 189, 248, 0.85);
+      animation: dotWave 920ms ease-in-out infinite;
+    }
+    .typing-dots span:nth-child(2) {
+      animation-delay: 150ms;
+      background: #818cf8;
+      box-shadow: 0 0 6px rgba(129, 140, 248, 0.85);
+    }
+    .typing-dots span:nth-child(3) {
+      animation-delay: 300ms;
+      background: #c084fc;
+      box-shadow: 0 0 6px rgba(192, 132, 252, 0.85);
+    }
+
+    #caption-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 262px;
+    }
+
+    @keyframes orbitSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes orbitSpinReverse {
+      from { transform: rotate(360deg); }
+      to { transform: rotate(0deg); }
+    }
+    @keyframes auraBreathe {
+      0%, 100% { transform: scale(0.92); opacity: 0.65; }
+      50% { transform: scale(1.08); opacity: 0.92; }
+    }
+    @keyframes arrowTap {
+      0% { transform: scale(1); }
+      38% { transform: scale(0.84); }
+      76% { transform: scale(1.04); }
+      100% { transform: scale(1); }
+    }
+    @keyframes dotWave {
+      0%, 80%, 100% { transform: translateY(0) scale(0.75); opacity: 0.45; }
+      40% { transform: translateY(-2.5px) scale(1.15); opacity: 1; }
+    }
+    @keyframes glassSheen {
+      0% { transform: translateX(-120%); }
+      55%, 100% { transform: translateX(140%); }
+    }
+    @keyframes failedNudge {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      25% { transform: translate3d(-3px, 0, 0); }
+      55% { transform: translate3d(3px, 0, 0); }
+      80% { transform: translate3d(-1.5px, 0, 0); }
+    }
+  </style>
+</head>
+<body>
+  <!-- Luminous comet trail for 'moving' state -->
+  <div class="trail-dot" id="trail-0"></div>
+  <div class="trail-dot" id="trail-1"></div>
+  <div class="trail-dot" id="trail-2"></div>
+  <div class="trail-dot" id="trail-3"></div>
+  <div class="trail-dot" id="trail-4"></div>
+  <div class="trail-dot" id="trail-5"></div>
+  <div class="trail-dot" id="trail-6"></div>
+
+  <!-- Dual shockwave click ripple -->
+  <div class="click-ripple-outer" id="click-ripple-outer"></div>
+  <div class="click-ripple-inner" id="click-ripple-inner"></div>
+  <div class="click-spark" id="click-spark"></div>
+
+  <!-- Devuse Orbit Pointer + Flagship Glass Caption -->
+  <div id="cursor-root" data-state="hidden">
+    <div class="pointer-stage">
+      <div class="ambient-aura"></div>
+
+      <!-- Precision orbital light arc & status ring -->
+      <svg class="orbit-svg" viewBox="0 0 52 52" aria-hidden="true">
+        <defs>
+          <linearGradient id="arcGradViolet" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0" />
+            <stop offset="50%" stop-color="#a78bfa" stop-opacity="0.92" />
+            <stop offset="100%" stop-color="#f5f3ff" stop-opacity="1" />
+          </linearGradient>
+          <linearGradient id="arcGradCyan" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#6366f1" stop-opacity="0" />
+            <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.95" />
+            <stop offset="100%" stop-color="#e0f2fe" stop-opacity="1" />
+          </linearGradient>
+          <linearGradient id="ringGradSuccess" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#6ee7b7" />
+            <stop offset="50%" stop-color="#34d399" />
+            <stop offset="100%" stop-color="#10b981" />
+          </linearGradient>
+          <linearGradient id="ringGradFailed" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fcd34d" />
+            <stop offset="55%" stop-color="#f59e0b" />
+            <stop offset="100%" stop-color="#ef4444" />
+          </linearGradient>
+        </defs>
+
+        <!-- Subtle hairline orbital track -->
+        <circle class="orbit-track" cx="22" cy="22" r="18.5" />
+
+        <!-- Secondary counter-rotating faint arc (visible during thinking) -->
+        <g class="orbit-arc-secondary">
+          <path d="M 22 40.5 A 18.5 18.5 0 0 1 6.2 31.5" fill="none" stroke="#c084fc" stroke-width="1.3" stroke-linecap="round" opacity="0.65" />
+        </g>
+
+        <!-- Primary luminous orbiting light arc + glowing comet tip -->
+        <g class="orbit-arc-group">
+          <path class="orbit-arc-path" d="M 22 3.5 A 18.5 18.5 0 0 1 39.2 15.1" />
+          <circle class="orbit-head-spark" cx="39.2" cy="15.1" r="2.1" />
+        </g>
+
+        <!-- Solid status halo for success / failed -->
+        <circle class="status-ring" cx="22" cy="22" r="18.5" />
+      </svg>
+
+      <!-- Sculpted ~28px liquid-obsidian arrow with iridescent crystalline rim -->
+      <svg class="arrow-svg" viewBox="0 0 28 28" aria-hidden="true">
+        <defs>
+          <linearGradient id="arrowBody" x1="10%" y1="5%" x2="90%" y2="95%">
+            <stop offset="0%" stop-color="#27244a" />
+            <stop offset="48%" stop-color="#14172b" />
+            <stop offset="100%" stop-color="#090b16" />
+          </linearGradient>
+          <linearGradient id="arrowRim" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff" />
+            <stop offset="45%" stop-color="#bae6fd" />
+            <stop offset="100%" stop-color="#a78bfa" />
+          </linearGradient>
+          <linearGradient id="arrowSheen" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45" />
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <!-- Aerodynamic sculpted pointer silhouette -->
+        <path
+          d="M3.2 2.4 C3.2 1.8 3.9 1.5 4.4 1.9 L22.6 15.1 C23.2 15.5 22.9 16.5 22.2 16.6 L13.8 17.6 L10.2 25.1 C9.9 25.8 8.9 25.6 8.8 24.9 L3.2 2.4 Z"
+          fill="url(#arrowBody)"
+          stroke="url(#arrowRim)"
+          stroke-width="1.65"
+          stroke-linejoin="round"
+        />
+        <!-- Inner specular prism highlight -->
+        <path
+          d="M4.9 4.5 L9.4 22.2 L12.5 16.1 L19.8 15.3 Z"
+          fill="url(#arrowSheen)"
+        />
+      </svg>
+
+      <!-- Flagship glassmorphic step caption tag -->
+      <div class="caption-pill" id="caption-pill">
+        <span class="state-badge" aria-hidden="true">
+          <!-- Thinking icon -->
+          <svg class="badge-icon icon-thinking" viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="5.5" fill="none" stroke="rgba(167,139,250,0.28)" stroke-width="1.8" />
+            <path d="M8 2.5 A5.5 5.5 0 0 1 13.5 8" fill="none" stroke="#c4b5fd" stroke-width="1.9" stroke-linecap="round" />
+          </svg>
+          <!-- Moving icon -->
+          <svg class="badge-icon icon-moving" viewBox="0 0 16 16">
+            <path d="M3 8h9.5M9 4.5L12.5 8 9 11.5" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <!-- Click icon -->
+          <svg class="badge-icon icon-click" viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="2.4" fill="#38bdf8" />
+            <circle cx="8" cy="8" r="5.6" fill="none" stroke="#bae6fd" stroke-width="1.4" stroke-opacity="0.85" />
+          </svg>
+          <!-- Typing 3 pulsing dots -->
+          <span class="typing-dots">
+            <span></span><span></span><span></span>
+          </span>
+          <!-- Success icon -->
+          <svg class="badge-icon icon-success" viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="6.2" fill="rgba(16,185,129,0.2)" stroke="#34d399" stroke-width="1.4" />
+            <path d="M5.2 8.2 L7.1 10.1 L10.9 6.1" fill="none" stroke="#6ee7b7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <!-- Paused icon -->
+          <svg class="badge-icon icon-paused" viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="6.2" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" stroke-width="1.4" />
+            <path d="M6.3 5.6v4.8M9.7 5.6v4.8" fill="none" stroke="#fcd34d" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <!-- Failed icon -->
+          <svg class="badge-icon icon-failed" viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="6.2" fill="rgba(239,68,68,0.22)" stroke="#f59e0b" stroke-width="1.4" />
+            <path d="M8 5v3.4M8 10.9h.01" fill="none" stroke="#fcd34d" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span id="caption-text" dir="auto"></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const root = document.getElementById('cursor-root');
+    const captionPill = document.getElementById('caption-pill');
+    const captionText = document.getElementById('caption-text');
+    const rippleOuter = document.getElementById('click-ripple-outer');
+    const rippleInner = document.getElementById('click-ripple-inner');
+    const clickSpark = document.getElementById('click-spark');
+    const trailEls = [0, 1, 2, 3, 4, 5, 6].map((i) => document.getElementById('trail-' + i));
+
+    let curX = 240;
+    let curY = 240;
+    let startX = 240;
+    let startY = 240;
+    let targetX = 240;
+    let targetY = 240;
+    let animStart = 0;
+    let animDur = 0;
+    let rafId = null;
+    let currentState = 'hidden';
+    let lastPulseId = -1;
+    const trailHistory = [];
+
+    function renderAt(x, y) {
+      curX = x;
+      curY = y;
+      root.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      root.classList.toggle('flip-left', x > vw - 300);
+      root.classList.toggle('flip-up', y > vh - 90);
+
+      if (currentState === 'moving') {
+        trailHistory.unshift({ x, y });
+        if (trailHistory.length > 20) trailHistory.length = 20;
+        const sampleIdx = [2, 4, 6, 9, 12, 15, 18];
+        for (let i = 0; i < trailEls.length; i += 1) {
+          const pt = trailHistory[sampleIdx[i]];
+          const el = trailEls[i];
+          if (pt && el) {
+            const scale = Math.max(0.24, 0.92 - i * 0.11);
+            const alpha = Math.max(0.08, 0.66 - i * 0.09);
+            el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) scale(${scale})`;
+            el.style.opacity = String(alpha);
+          }
+        }
+      }
+    }
+
+    function clearTrail() {
+      trailHistory.length = 0;
+      for (const el of trailEls) {
+        if (el) el.style.opacity = '0';
+      }
+    }
+
+    function triggerClickRipple(x, y) {
+      for (const el of [rippleOuter, rippleInner, clickSpark]) {
+        el.style.setProperty('--rx', `${x.toFixed(1)}px`);
+        el.style.setProperty('--ry', `${y.toFixed(1)}px`);
+        el.classList.remove('active');
+      }
+      void rippleOuter.offsetWidth;
+      rippleOuter.classList.add('active');
+      rippleInner.classList.add('active');
+      clickSpark.classList.add('active');
+    }
+
+    function stepFrame(now) {
+      if (animDur <= 0) {
+        renderAt(targetX, targetY);
+        rafId = null;
+        return;
+      }
+      const t = Math.min(1, (now - animStart) / animDur);
+      // Silky quintic ease-out
+      const ease = 1 - Math.pow(1 - t, 3.6);
+      const nx = startX + (targetX - startX) * ease;
+      const ny = startY + (targetY - startY) * ease;
+      renderAt(nx, ny);
+      if (t < 1) {
+        rafId = requestAnimationFrame(stepFrame);
+      } else {
+        rafId = null;
+        if (currentState !== 'moving') {
+          clearTrail();
+        }
+      }
+    }
+
+    if (window.devuseCursor && typeof window.devuseCursor.onUpdate === 'function') {
+      window.devuseCursor.onUpdate((payload) => {
+        if (!payload || typeof payload !== 'object') return;
+        const nextState = payload.state || 'hidden';
+        currentState = nextState;
+        root.setAttribute('data-state', nextState);
+
+        if (nextState === 'hidden') {
+          root.classList.remove('visible');
+          clearTrail();
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          return;
+        }
+
+        root.classList.add('visible');
+
+        const cap = typeof payload.caption === 'string' ? payload.caption.trim() : '';
+        captionText.textContent = cap;
+        captionPill.classList.toggle('has-text', cap.length > 0);
+
+        const nx = typeof payload.x === 'number' && Number.isFinite(payload.x) ? payload.x : curX;
+        const ny = typeof payload.y === 'number' && Number.isFinite(payload.y) ? payload.y : curY;
+        const dur = typeof payload.moveDurationMs === 'number' && payload.moveDurationMs > 0 ? payload.moveDurationMs : 0;
+
+        if (nextState !== 'moving') {
+          clearTrail();
+        }
+
+        if (dur > 0 && (Math.abs(nx - curX) > 1 || Math.abs(ny - curY) > 1)) {
+          startX = curX;
+          startY = curY;
+          targetX = nx;
+          targetY = ny;
+          animStart = performance.now();
+          animDur = dur;
+          if (!rafId) {
+            rafId = requestAnimationFrame(stepFrame);
+          }
+        } else {
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          renderAt(nx, ny);
+        }
+
+        if (nextState === 'click' && payload.pulseId !== lastPulseId) {
+          lastPulseId = payload.pulseId ?? (lastPulseId + 1);
+          triggerClickRipple(nx, ny);
+        }
+      });
+    }
+  </script>
+</body>
+</html>

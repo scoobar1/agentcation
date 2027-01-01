@@ -8,6 +8,8 @@
  *
  * Pressing Ctrl+Shift+X / Stop locks the gate until the user starts a new command.
  */
+import { awaitInputGate } from './inputGate';
+
 export class VisibilityGateError extends Error {
   constructor(message: string) {
     super(message);
@@ -229,6 +231,14 @@ export async function assertVisibleAndActive(taskName?: string): Promise<void> {
     });
   } else {
     state.armedForSession = true;
+  }
+
+  // The real user is allowed to take over the mouse at any time: pause until they let go.
+  await awaitInputGate();
+  if (state.lockedByStop) {
+    throw new VisibilityGateError(
+      'VisibilityGate cancelled: emergency stop (Ctrl+Shift+X) pressed while waiting for the user to release the mouse.',
+    );
   }
 
   if (taskName && taskName.trim()) {

@@ -9,7 +9,8 @@
     html, body {
       width: 100%;
       height: 100%;
-      background: rgba(2, 6, 16, 0.16);
+      /* Deep vignette: transparent in the middle, shaded toward the edges */
+      background: radial-gradient(ellipse 85% 80% at 50% 50%, rgba(0, 0, 0, 0) 52%, rgba(2, 3, 10, 0.5) 100%);
       overflow: hidden;
       pointer-events: none;
     }
@@ -20,24 +21,18 @@
       pointer-events: none;
       z-index: 9999;
       background:
-        linear-gradient(to right, rgba(14, 165, 233, 0.44), transparent 55%) left,
-        linear-gradient(to left, rgba(124, 92, 255, 0.38), transparent 55%) right,
-        linear-gradient(to bottom, rgba(34, 211, 238, 0.42), transparent 55%) top,
-        linear-gradient(to top, rgba(76, 141, 255, 0.38), transparent 55%) bottom;
+        linear-gradient(to right, rgba(30, 64, 175, 0.34), transparent 55%) left,
+        linear-gradient(to left, rgba(76, 29, 149, 0.32), transparent 55%) right,
+        linear-gradient(to bottom, rgba(14, 116, 144, 0.3), transparent 55%) top,
+        linear-gradient(to top, rgba(37, 52, 140, 0.34), transparent 55%) bottom;
       background-repeat: no-repeat;
-      background-size: 9% 100%, 9% 100%, 100% 9%, 100% 9%;
-      animation: waterflow 5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-      filter: blur(10px);
+      background-size: 8% 100%, 8% 100%, 100% 8%, 100% 8%;
+      animation: waterflow 6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      filter: blur(12px);
     }
     @keyframes waterflow {
-      0%, 100% {
-        opacity: 0.78;
-        transform: scale(1);
-      }
-      50% {
-        opacity: 1;
-        transform: scale(1.03);
-      }
+      0%, 100% { opacity: 0.62; transform: scale(1); }
+      50% { opacity: 0.88; transform: scale(1.02); }
     }
   </style>
 </head>

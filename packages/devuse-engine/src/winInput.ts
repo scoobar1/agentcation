@@ -202,13 +202,154 @@ export async function focusWindowByTitleRegex(
   };
 }
 
+export interface KeyboardLayoutInfo {
+  hwnd: number;
+  focusHwnd: number;
+  threadId: number;
+  /** Unsigned 32-bit HKL formatted as 0xXXXXXXXX (e.g. "0x04090409", "0x04010C01"). */
+  hklHex: string;
+  /** Raw signed 64-bit HKL integer value for PostMessage lParam. */
+  hklInt64: number;
+  /** Low 16-bit LANGID (e.g. 0x0409 en-US, 0x0C01 ar-EG). */
+  langId: number;
+  /** Primary language ID (langId & 0x3FF; 0x09 = English, 0x01 = Arabic). */
+  primaryLangId: number;
+  isEnglish: boolean;
+  isArabic: boolean;
+}
+
+export function isEnglishLangId(langId: number): boolean {
+  return (langId & 0x3ff) === 0x09;
+}
+
+export function isArabicLangId(langId: number): boolean {
+  return (langId & 0x3ff) === 0x01;
+}
+
+/**
+ * Detect the focused window's active keyboard layout using GetForegroundWindow +
+ * GetGUIThreadInfo (hwndFocus) + GetKeyboardLayout, avoiding 64-bit IntPtr overflow.
+ */
+export async function getFocusedKeyboardLayoutInfo(): Promise<KeyboardLayoutInfo | null> {
+  const script = [
+    '$fg=[DevuseWin.Native]::GetForegroundWindow();',
+    'if($fg -eq [IntPtr]::Zero){ @{ok=$false}|ConvertTo-Json -Compress } else {',
+    '  [uint32]$fgPid=0;',
+    '  $fgTid=[DevuseWin.Native]::GetWindowThreadProcessId($fg,[ref]$fgPid);',
+    '  $focusHwnd=$fg; $tid=$fgTid;',
+    '  try {',
+    '    $gti=New-Object DevuseWin.Native+GUITHREADINFO;',
+    '    $gti.cbSize=[System.Runtime.InteropServices.Marshal]::SizeOf($gti);',
+    '    if($fgTid -ne 0 -and [DevuseWin.Native]::GetGUIThreadInfo($fgTid,[ref]$gti) -and $gti.hwndFocus -ne [IntPtr]::Zero){',
+    '      $focusHwnd=$gti.hwndFocus;',
+    '      [uint32]$fp=0;',
+    '      $ft=[DevuseWin.Native]::GetWindowThreadProcessId($focusHwnd,[ref]$fp);',
+    '      if($ft -ne 0){ $tid=$ft }',
+    '    }',
+    '  } catch {}',
+    '  $hkl=[DevuseWin.Native]::GetKeyboardLayout($tid);',
+    '  if($hkl -eq [IntPtr]::Zero -and $fgTid -ne 0){ $hkl=[DevuseWin.Native]::GetKeyboardLayout($fgTid) }',
+    '  $v=$hkl.ToInt64();',
+    '  $u32=$v -band 0xFFFFFFFF;',
+    '  $langId=[int]($v -band 0xFFFF);',
+    '  @{ok=$true;hwnd=[int64]$fg.ToInt64();focusHwnd=[int64]$focusHwnd.ToInt64();threadId=[int]$tid;hklHex=("0x{0:X8}" -f $u32);hklInt64=$v;langId=$langId}|ConvertTo-Json -Compress',
+    '}',
+  ].join(' ');
+  try {
+    const out = await runPsEncoded(script, {}, 4000);
+    if (!out) return null;
+    const parsed = JSON.parse(out) as {
+      ok?: boolean;
+      hwnd?: number;
+      focusHwnd?: number;
+      threadId?: number;
+      hklHex?: string;
+      hklInt64?: number;
+      langId?: number;
+    };
+    if (!parsed.ok || typeof parsed.langId !== 'number') return null;
+    const langId = parsed.langId & 0xffff;
+    const primaryLangId = langId & 0x3ff;
+    return {
+      hwnd: typeof parsed.hwnd === 'number' ? parsed.hwnd : 0,
+      focusHwnd: typeof parsed.focusHwnd === 'number' ? parsed.focusHwnd : 0,
+      threadId: typeof parsed.threadId === 'number' ? parsed.threadId : 0,
+      hklHex: typeof parsed.hklHex === 'string' ? parsed.hklHex : `0x${(langId).toString(16).padStart(8, '0').toUpperCase()}`,
+      hklInt64: typeof parsed.hklInt64 === 'number' ? parsed.hklInt64 : langId,
+      langId,
+      primaryLangId,
+      isEnglish: isEnglishLangId(langId),
+      isArabic: isArabicLangId(langId),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Return the low 16-bit LANGID of the foreground window's keyboard layout (e.g. 0x0409 for en-US). */
 export async function getForegroundKeyboardLayout(): Promise<number> {
-  const out = await runPsEncoded(
-    `${P_INVOKE_HEADER} $p=0; $t=[DevuseWin.Native]::GetWindowThreadProcessId([DevuseWin.Native]::GetForegroundWindow(),[ref]$p); ([int][DevuseWin.Native]::GetKeyboardLayout($t)) -band 0xFFFF`,
-  );
-  const val = Number(out.trim());
-  return Number.isFinite(val) ? val : 0;
+  const info = await getFocusedKeyboardLayoutInfo();
+  return info?.langId ?? 0;
+}
+
+/** List installed Windows keyboard layouts (HKLs). */
+export async function listInstalledKeyboardLayouts(): Promise<Array<{ hklHex: string; hklInt64: number; langId: number; isEnglish: boolean; isArabic: boolean }>> {
+  const script = [
+    '$n=[DevuseWin.Native]::GetKeyboardLayoutList(0,$null);',
+    'if($n -le 0){ @{items=@()}|ConvertTo-Json -Compress } else {',
+    '  $arr=New-Object IntPtr[] $n;',
+    '  [void][DevuseWin.Native]::GetKeyboardLayoutList($n,$arr);',
+    '  $items=@();',
+    '  foreach($h in $arr){ $v=$h.ToInt64(); $u32=$v -band 0xFFFFFFFF; $lid=[int]($v -band 0xFFFF); $items+=@{hklHex=("0x{0:X8}" -f $u32);hklInt64=$v;langId=$lid} };',
+    '  @{items=$items}|ConvertTo-Json -Compress -Depth 3',
+    '}',
+  ].join(' ');
+  try {
+    const out = await runPsEncoded(script, {}, 4000);
+    if (!out) return [];
+    const parsed = JSON.parse(out) as { items?: Array<{ hklHex?: string; hklInt64?: number; langId?: number }> };
+    return (parsed.items ?? [])
+      .filter((x) => typeof x.langId === 'number' && typeof x.hklHex === 'string')
+      .map((x) => {
+        const langId = (x.langId as number) & 0xffff;
+        return {
+          hklHex: x.hklHex as string,
+          hklInt64: typeof x.hklInt64 === 'number' ? x.hklInt64 : langId,
+          langId,
+          isEnglish: isEnglishLangId(langId),
+          isArabic: isArabicLangId(langId),
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+/** Find an installed English HKL (preferring en-US 0x0409), or load 00000409 on demand. */
+export async function findEnglishKeyboardLayoutHkl(): Promise<{ hklHex: string; hklInt64: number; langId: number } | null> {
+  const layouts = await listInstalledKeyboardLayouts();
+  const enUs = layouts.find((l) => l.langId === 0x0409);
+  if (enUs) return enUs;
+  const anyEn = layouts.find((l) => l.isEnglish);
+  if (anyEn) return anyEn;
+  try {
+    const out = await runPsEncoded(
+      '$h=[DevuseWin.Native]::LoadKeyboardLayout("00000409",0); $v=$h.ToInt64(); $u32=$v -band 0xFFFFFFFF; $lid=[int]($v -band 0xFFFF); @{hklHex=("0x{0:X8}" -f $u32);hklInt64=$v;langId=$lid}|ConvertTo-Json -Compress',
+      {},
+      4000,
+    );
+    const parsed = JSON.parse(out || '{}') as { hklHex?: string; hklInt64?: number; langId?: number };
+    if (parsed.hklHex && typeof parsed.langId === 'number') {
+      return {
+        hklHex: parsed.hklHex,
+        hklInt64: typeof parsed.hklInt64 === 'number' ? parsed.hklInt64 : 0x04090409,
+        langId: parsed.langId & 0xffff,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { hklHex: '0x04090409', hklInt64: 0x04090409, langId: 0x0409 };
 }
 
 export async function toggleKeyboardLayoutAltShift(): Promise<void> {
@@ -218,19 +359,73 @@ export async function toggleKeyboardLayoutAltShift(): Promise<void> {
 }
 
 /**
- * Ensure the foreground window uses English (0x0409) before typing ASCII,
- * verify the switch, run `fn()`, and restore the original layout if changed.
+ * Switch the focused window's keyboard layout deterministically to `targetHklInt64`
+ * via WM_INPUTLANGCHANGEREQUEST (0x0050) without pressing Alt+Shift (avoiding menu focus theft).
+ * Verifies the switch via GetKeyboardLayout, and only falls back to Alt+Shift cycling if
+ * the target window ignores WM_INPUTLANGCHANGEREQUEST.
+ */
+export async function setFocusedWindowKeyboardLayout(
+  targetHklInt64: number,
+  targetLangId: number,
+  hwndOverride?: number,
+): Promise<{ ok: boolean; method: 'already' | 'wm_inputlangchangerequest' | 'alt_shift_fallback' | 'failed'; after: KeyboardLayoutInfo | null }> {
+  const before = await getFocusedKeyboardLayoutInfo();
+  if (before && (before.langId === targetLangId || (isEnglishLangId(targetLangId) && before.isEnglish))) {
+    return { ok: true, method: 'already', after: before };
+  }
+
+  const primaryHwnd = hwndOverride && hwndOverride !== 0 ? hwndOverride : (before?.hwnd ?? 0);
+  const focusHwnd = before?.focusHwnd && before.focusHwnd !== primaryHwnd ? before.focusHwnd : 0;
+
+  if (primaryHwnd !== 0) {
+    const script = [
+      `$h1=[IntPtr]::new([int64]${Math.trunc(primaryHwnd)});`,
+      `$h2=[IntPtr]::new([int64]${Math.trunc(focusHwnd)});`,
+      `$lparam=[IntPtr]::new([int64]${Math.trunc(targetHklInt64)});`,
+      '[void][DevuseWin.Native]::PostMessage($h1, 0x0050, [IntPtr]::Zero, $lparam);',
+      'if($h2 -ne [IntPtr]::Zero){ [void][DevuseWin.Native]::PostMessage($h2, 0x0050, [IntPtr]::Zero, $lparam) }',
+    ].join(' ');
+    await runPsEncoded(script, {}, 4000).catch(() => '');
+
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((r) => setTimeout(r, 45));
+      const cur = await getFocusedKeyboardLayoutInfo();
+      if (cur && (cur.langId === targetLangId || (isEnglishLangId(targetLangId) && cur.isEnglish))) {
+        return { ok: true, method: 'wm_inputlangchangerequest', after: cur };
+      }
+    }
+  }
+
+  // Fallback for windows that ignore WM_INPUTLANGCHANGEREQUEST (e.g. some UWP/console hosts)
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await toggleKeyboardLayoutAltShift().catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 140));
+    const cur = await getFocusedKeyboardLayoutInfo();
+    if (cur && (cur.langId === targetLangId || (isEnglishLangId(targetLangId) && cur.isEnglish))) {
+      return { ok: true, method: 'alt_shift_fallback', after: cur };
+    }
+  }
+
+  const finalInfo = await getFocusedKeyboardLayoutInfo();
+  return { ok: false, method: 'failed', after: finalInfo };
+}
+
+/**
+ * Detect the focused window's keyboard layout; if not English, switch to English
+ * (via WM_INPUTLANGCHANGEREQUEST with verified fallback), run `fn()`, and always
+ * restore the user's original layout afterwards.
  */
 export async function withEnglishKeyboard<T>(fn: () => Promise<T>): Promise<T> {
-  let initial = 0;
+  let initial: KeyboardLayoutInfo | null = null;
   let switched = false;
   try {
-    initial = await getForegroundKeyboardLayout();
-    if (initial !== 0 && initial !== 0x0409) {
-      await toggleKeyboardLayoutAltShift();
-      await new Promise((r) => setTimeout(r, 200));
-      const after = await getForegroundKeyboardLayout();
-      switched = after === 0x0409;
+    initial = await getFocusedKeyboardLayoutInfo();
+    if (initial && initial.langId !== 0 && !initial.isEnglish) {
+      const en = await findEnglishKeyboardLayoutHkl();
+      if (en) {
+        const res = await setFocusedWindowKeyboardLayout(en.hklInt64, en.langId, initial.hwnd);
+        switched = res.ok && res.method !== 'already';
+      }
     }
   } catch {
     // best-effort; proceed
@@ -238,8 +433,8 @@ export async function withEnglishKeyboard<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } finally {
-    if (switched && initial !== 0x0409) {
-      await toggleKeyboardLayoutAltShift().catch(() => undefined);
+    if (switched && initial && !initial.isEnglish) {
+      await setFocusedWindowKeyboardLayout(initial.hklInt64, initial.langId, initial.hwnd).catch(() => undefined);
     }
   }
 }

@@ -59,13 +59,20 @@ test('GatewayBrainAdapter maps 401, 429, 503, and network errors cleanly', async
   )
 })
 
-test('desktop/src contains zero direct provider URLs (openrouter.ai / api.openai.com)', () => {
+test('desktop/src never sends screenshots to our server and contains zero static provider keys', () => {
   const srcDir = path.resolve(__dirname, '../src')
   const files = fs.readdirSync(srcDir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
   for (const file of files) {
     const content = fs.readFileSync(path.join(srcDir, file), 'utf8')
-    assert.equal(content.includes('openrouter.ai'), false, `${file} must not reference openrouter.ai`)
     assert.equal(content.includes('api.openai.com'), false, `${file} must not reference api.openai.com`)
+    assert.equal(content.includes('OPENROUTER_PROVISIONING_KEY'), false, `${file} must never reference OPENROUTER_PROVISIONING_KEY`)
+    assert.equal(content.includes('OPENROUTER_API_KEY'), false, `${file} must never reference OPENROUTER_API_KEY`)
+    if (file === 'devuse-gateway.ts') {
+      assert.equal(content.includes('imageDataUrl'), false, 'devuse-gateway.ts must never send imageDataUrl to our server')
+    }
+    if (file !== 'devuse-direct-vision.ts') {
+      assert.equal(content.includes('openrouter.ai'), false, `${file} must not reference openrouter.ai directly`)
+    }
   }
 })
 

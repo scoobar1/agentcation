@@ -8,6 +8,7 @@ import { parseColloquialClick } from './clickLexicon';
 import { parseCommand, type ParsedCommand } from './commandParser';
 import { runCommandPipeline, type PipelineRunOptions } from './commandPipeline';
 import { appendDebugTrace, isDebugTraceEnabled } from './debugTrace';
+import { classifySensitiveActionConfirmation } from './describeScreen';
 import { restartAndroidEmulator, startAndroidEmulatorVerified } from './emulatorTools';
 import {
   getRetryPolicyForTool,
@@ -1103,6 +1104,27 @@ export function createDevuseEngine(
                   }
                   if (toolName === 'click_on_screen') {
                     const targetText = String(task.args.target ?? task.label);
+                    const confirmDecision = classifySensitiveActionConfirmation({
+                      tool: 'click_on_screen',
+                      userPrompt: input.text,
+                      targetText,
+                    });
+                    if (confirmDecision.requiresConfirmation) {
+                      const approved = await requestUserConfirmation(
+                        confirmDecision.reason || `تأكيد الضغط على "${targetText}"`,
+                        'high',
+                      );
+                      if (!approved) {
+                        return {
+                          ok: false,
+                          verdict: 'NEEDS_USER' as const,
+                          strategyUsed: 'click_on_screen:confirmation_declined',
+                          route: 'vlm' as const,
+                          reason: 'confirmation_declined',
+                          detail: 'تم إلغاء الإجراء الحساس بناءً على قرارك.',
+                        };
+                      }
+                    }
                     // v0.2: default to SINGLE click; double only when requested or opening file/folder/icon
                     const clickType =
                       task.args.clickType === 'double' ||
@@ -1572,6 +1594,27 @@ export function createDevuseEngine(
                     const question = String(task.args.question ?? '');
                     const submit = task.args.submit === true;
                     const readReply = task.args.readReply === true;
+                    const sendDecision = classifySensitiveActionConfirmation({
+                      tool: 'ask_in_app',
+                      userPrompt: input.text,
+                      submit,
+                    });
+                    if (sendDecision.requiresConfirmation) {
+                      const approved = await requestUserConfirmation(
+                        sendDecision.reason || 'تأكيد إرسال الرسالة تلقائياً؟',
+                        'high',
+                      );
+                      if (!approved) {
+                        return {
+                          ok: false,
+                          verdict: 'NEEDS_USER' as const,
+                          strategyUsed: 'ask_in_app:confirmation_declined',
+                          route: 'vlm' as const,
+                          reason: 'confirmation_declined',
+                          detail: 'تم إلغاء الإرسال بناءً على قرارك.',
+                        };
+                      }
+                    }
                     let hasVisionConsent = settings?.visionConsentGranted === true;
                     if (!hasVisionConsent && adapters.requestVisionConsent && !adapters.disableDescribeScreen) {
                       hasVisionConsent = await adapters.requestVisionConsent().catch(() => false);

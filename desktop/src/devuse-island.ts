@@ -17,6 +17,7 @@ export class DevuseIsland implements VisibilityUiBridge {
   private waterFlowWin: BrowserWindow | null = null
   private hideTimer: ReturnType<typeof setTimeout> | null = null
   private visible = false
+  private appName = ''
   private currentState: IslandState = {
     mode: 'idle',
     tone: 'ok',
@@ -128,6 +129,16 @@ export class DevuseIsland implements VisibilityUiBridge {
     return win
   }
 
+  /** The island shows only the target application's name (the agent's thoughts live beside the pointer). */
+  setAppName(name: string): void {
+    const clean = name.trim()
+    if (!clean || clean === this.appName) return
+    this.appName = clean
+    if (this.currentState.mode === 'running' || this.currentState.mode === 'result') {
+      this.pushState({ ...this.currentState, title: clean })
+    }
+  }
+
   isWidgetVisible(): boolean {
     return this.visible && Boolean(this.win && !this.win.isDestroyed() && this.win.isVisible())
   }
@@ -210,36 +221,20 @@ export class DevuseIsland implements VisibilityUiBridge {
           mode: 'arming',
           tone: 'arming',
           title: `Starting in ${sec}…`,
-          subtitle: 'Click Cancel or press Ctrl+Shift+X',
+          subtitle: '',
           commandId: ev.id,
         })
         break
       }
       case 'plan':
-        this.pushState({
-          mode: 'running',
-          tone: 'ok',
-          title: 'Devuse شغال',
-          subtitle: ev.tasks.map((t) => t.label).join(' · '),
-          commandId: ev.id,
-        })
-        break
       case 'step_started':
       case 'step_progress':
-        this.pushState({
-          mode: 'running',
-          tone: 'ok',
-          title: `${ev.label} (${ev.stepIndex + 1}/${ev.totalSteps})`,
-          subtitle: ev.strategy ? `Source: ${ev.strategy}` : 'Running…',
-          commandId: ev.id,
-        })
-        break
       case 'step_done':
         this.pushState({
           mode: 'running',
           tone: 'ok',
-          title: `${ev.label} (${ev.stepIndex + 1}/${ev.totalSteps})`,
-          subtitle: `${ev.elapsedMs}ms${ev.strategy ? ` · ${ev.strategy}` : ''}`,
+          title: this.appName || 'Devuse',
+          subtitle: '',
           commandId: ev.id,
         })
         break
@@ -247,8 +242,8 @@ export class DevuseIsland implements VisibilityUiBridge {
         this.pushState({
           mode: 'running',
           tone: 'error',
-          title: ev.label,
-          subtitle: ev.outcome?.reason || 'Step failed',
+          title: this.appName || 'Devuse',
+          subtitle: '',
           commandId: ev.id,
         })
         break
@@ -275,8 +270,8 @@ export class DevuseIsland implements VisibilityUiBridge {
         this.pushState({
           mode: 'result',
           tone: ev.ok ? 'ok' : 'error',
-          title: ev.ok ? 'Completed' : 'Stopped / Failed',
-          subtitle: ev.summary,
+          title: this.appName || 'Devuse',
+          subtitle: '',
           commandId: ev.id,
         })
         this.hideTimer = setTimeout(() => this.hide(), 4000)

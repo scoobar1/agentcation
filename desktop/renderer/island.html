@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
-  <title>Devuse Liquid Glass Island</title>
+  <title>Devuse Island</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -11,8 +11,9 @@
       height: 100%;
       background: transparent;
       overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      color: #f8fafc;
+      font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      color: #f4f6fb;
       user-select: none;
     }
     .devuse-island-wrap {
@@ -21,90 +22,77 @@
       display: flex;
       align-items: flex-end;
       justify-content: center;
-      padding: 8px 12px 10px;
+      padding: 8px 12px 12px;
       background: transparent;
     }
+
+    /* Deep obsidian capsule: dark, shaded, almost opaque */
     .devuse-island {
       position: relative;
       isolation: isolate;
       overflow: hidden;
       width: 100%;
-      max-width: 460px;
-      min-height: 60px;
+      max-width: 330px;
+      min-height: 56px;
       border-radius: 999px;
-      background: rgba(8, 12, 24, 0.42);
+      background:
+        linear-gradient(180deg, rgba(14, 17, 28, 0.97) 0%, rgba(4, 5, 10, 0.99) 100%);
       box-shadow:
-        0 14px 36px rgba(0, 0, 0, 0.48),
-        0 0 0 1px rgba(255, 255, 255, 0.18),
-        0 0 26px rgba(34, 211, 238, 0.2);
-      padding: 10px 14px;
+        0 18px 44px rgba(0, 0, 0, 0.72),
+        0 4px 12px rgba(0, 0, 0, 0.55),
+        0 0 0 1px rgba(255, 255, 255, 0.07),
+        0 0 22px rgba(56, 189, 248, 0.07);
+      padding: 9px 12px 9px 12px;
       display: flex;
       flex-direction: column;
       justify-content: center;
       gap: 8px;
       transition: border-radius 200ms ease, box-shadow 200ms ease;
     }
-    .devuse-island.is-expanded {
-      border-radius: 22px;
-    }
+    .devuse-island.is-expanded { border-radius: 22px; max-width: 440px; }
     .devuse-island.tone-arming {
       box-shadow:
-        0 14px 36px rgba(0, 0, 0, 0.48),
-        0 0 0 1px rgba(251, 191, 36, 0.28),
-        0 0 26px rgba(245, 158, 11, 0.22);
+        0 18px 44px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(251, 191, 36, 0.26),
+        0 0 22px rgba(245, 158, 11, 0.1);
     }
     .devuse-island.tone-error {
       box-shadow:
-        0 14px 36px rgba(0, 0, 0, 0.48),
-        0 0 0 1px rgba(251, 113, 133, 0.3),
-        0 0 26px rgba(244, 63, 94, 0.22);
+        0 18px 44px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(248, 113, 113, 0.28),
+        0 0 22px rgba(239, 68, 68, 0.1);
     }
-    .devuse-island__frost,
-    .devuse-island__tint,
-    .devuse-island__caustic,
+    .devuse-island.tone-done {
+      box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(52, 211, 153, 0.26),
+        0 0 22px rgba(16, 185, 129, 0.1);
+    }
+
+    /* Soft top sheen + inner shade so the capsule reads as sculpted glass, not flat */
+    .devuse-island__shade,
     .devuse-island__rim {
       position: absolute;
       inset: 0;
       border-radius: inherit;
       pointer-events: none;
     }
-    .devuse-island__frost {
+    .devuse-island__shade {
       z-index: 0;
-      background: rgba(255, 255, 255, 0.04);
-      backdrop-filter: blur(26px) saturate(180%) brightness(1.08);
-      -webkit-backdrop-filter: blur(26px) saturate(180%) brightness(1.08);
-    }
-    .devuse-island__tint {
-      z-index: 1;
-      background: linear-gradient(
-        145deg,
-        rgba(255, 255, 255, 0.16) 0%,
-        rgba(255, 255, 255, 0.03) 35%,
-        rgba(56, 189, 248, 0.1) 65%,
-        rgba(124, 92, 255, 0.09) 100%
-      );
-      mix-blend-mode: soft-light;
-    }
-    .devuse-island__caustic {
-      z-index: 2;
       background:
-        radial-gradient(ellipse 70% 60% at 18% 0%, rgba(255, 255, 255, 0.22), transparent 55%),
-        radial-gradient(ellipse 45% 50% at 85% 100%, rgba(34, 211, 238, 0.24), transparent 60%);
-      animation: devuse-caustic 7s ease-in-out infinite;
+        radial-gradient(ellipse 80% 120% at 50% -30%, rgba(129, 140, 248, 0.14), transparent 60%),
+        radial-gradient(ellipse 70% 90% at 50% 130%, rgba(0, 0, 0, 0.6), transparent 70%);
     }
     .devuse-island__rim {
       z-index: 3;
       box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.35),
-        inset 0 -1px 0 rgba(34, 211, 238, 0.18);
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.6);
     }
-    @keyframes devuse-caustic {
-      0%, 100% { opacity: 0.7; }
-      50% { opacity: 1; }
-    }
+
     @keyframes devuse-pulse {
       0%, 100% { transform: scale(1); opacity: 1; }
-      50% { transform: scale(1.28); opacity: 0.65; }
+      50% { transform: scale(1.3); opacity: 0.6; }
     }
     .row {
       position: relative;
@@ -112,12 +100,12 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 12px;
     }
     .left {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 11px;
       min-width: 0;
       flex: 1;
     }
@@ -125,35 +113,30 @@
       width: 32px;
       height: 32px;
       flex-shrink: 0;
-      filter: drop-shadow(0 0 10px rgba(76, 141, 255, 0.45));
+      filter: drop-shadow(0 0 8px rgba(99, 102, 241, 0.35));
     }
     .title-row {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       min-width: 0;
     }
     .devuse-pulse-dot {
       width: 7px;
       height: 7px;
       border-radius: 999px;
-      background: #22d3ee;
-      box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
-      animation: devuse-pulse 1.5s ease-in-out infinite;
+      background: #38bdf8;
+      box-shadow: 0 0 9px rgba(56, 189, 248, 0.85);
+      animation: devuse-pulse 1.6s ease-in-out infinite;
       flex-shrink: 0;
     }
-    .devuse-pulse-dot.arming {
-      background: #fbbf24;
-      box-shadow: 0 0 10px rgba(251, 191, 36, 0.9);
-    }
-    .devuse-pulse-dot.error {
-      background: #fb7185;
-      box-shadow: 0 0 10px rgba(251, 113, 133, 0.9);
-      animation: none;
-    }
+    .devuse-pulse-dot.arming { background: #fbbf24; box-shadow: 0 0 9px rgba(251, 191, 36, 0.85); }
+    .devuse-pulse-dot.error { background: #f87171; box-shadow: 0 0 9px rgba(248, 113, 113, 0.85); animation: none; }
+    .devuse-pulse-dot.done { background: #34d399; box-shadow: 0 0 9px rgba(52, 211, 153, 0.85); animation: none; }
     .title {
-      font-size: 12.5px;
-      font-weight: 600;
+      font-size: 13.5px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
       color: #f8fafc;
       white-space: nowrap;
       overflow: hidden;
@@ -161,23 +144,18 @@
     }
     .sub {
       font-size: 11px;
-      color: rgba(226, 232, 240, 0.78);
+      color: rgba(203, 213, 225, 0.7);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      margin-top: 1px;
+      margin-top: 2px;
     }
-    .actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
+    .sub:empty { display: none; }
+    .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     button {
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(255, 255, 255, 0.1);
-      backdrop-filter: blur(12px);
-      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.07);
+      color: #f1f5f9;
       font-size: 11px;
       font-weight: 600;
       padding: 6px 12px;
@@ -185,14 +163,10 @@
       cursor: pointer;
       transition: background 150ms ease, transform 120ms ease;
     }
-    button:hover { background: rgba(255, 255, 255, 0.18); }
+    button:hover { background: rgba(255, 255, 255, 0.14); }
     button:active { transform: scale(0.96); }
-    button.stop {
-      border-color: rgba(251, 113, 133, 0.45);
-      background: rgba(244, 63, 94, 0.26);
-      color: #ffe4e6;
-    }
-    button.stop:hover { background: rgba(244, 63, 94, 0.4); }
+    button.stop { border-color: rgba(248, 113, 113, 0.4); background: rgba(127, 29, 29, 0.45); color: #fecaca; }
+    button.stop:hover { background: rgba(153, 27, 27, 0.6); }
     button.stop-icon {
       width: 34px;
       height: 34px;
@@ -201,43 +175,42 @@
       align-items: center;
       justify-content: center;
       border-radius: 999px;
-      border: 1px solid rgba(251, 113, 133, 0.45);
-      background: rgba(244, 63, 94, 0.2);
-      box-shadow: 0 0 14px rgba(244, 63, 94, 0.35);
+      border: 1px solid rgba(248, 113, 113, 0.38);
+      background: radial-gradient(circle at 50% 35%, rgba(127, 29, 29, 0.55), rgba(69, 10, 10, 0.7));
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
     button.stop-icon:hover {
-      background: rgba(244, 63, 94, 0.38);
-      box-shadow: 0 0 18px rgba(244, 63, 94, 0.55);
+      background: radial-gradient(circle at 50% 35%, rgba(153, 27, 27, 0.75), rgba(91, 15, 15, 0.85));
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.42);
     }
     .red-square {
-      width: 12px;
-      height: 12px;
+      width: 11px;
+      height: 11px;
       border-radius: 3px;
-      background: #f43f5e;
-      box-shadow: 0 0 8px rgba(244, 63, 94, 0.85);
+      background: #f87171;
+      box-shadow: 0 0 7px rgba(248, 113, 113, 0.7);
       display: block;
     }
-    button.approve {
-      border-color: rgba(52, 211, 153, 0.45);
-      background: rgba(16, 185, 129, 0.25);
-      color: #d1fae5;
+    .status-glyph {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      font-weight: 700;
     }
-    .options {
-      position: relative;
-      z-index: 10;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      padding-top: 2px;
-    }
+    .status-glyph.ok { color: #6ee7b7; background: rgba(6, 78, 59, 0.55); border: 1px solid rgba(52, 211, 153, 0.35); }
+    .status-glyph.bad { color: #fca5a5; background: rgba(127, 29, 29, 0.5); border: 1px solid rgba(248, 113, 113, 0.35); }
+    button.approve { border-color: rgba(52, 211, 153, 0.4); background: rgba(6, 78, 59, 0.55); color: #d1fae5; }
+    .options { position: relative; z-index: 10; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
   </style>
 </head>
 <body>
   <div class="devuse-island-wrap">
     <div class="devuse-island" id="card" dir="auto">
-      <div class="devuse-island__frost"></div>
-      <div class="devuse-island__tint"></div>
-      <div class="devuse-island__caustic"></div>
+      <div class="devuse-island__shade"></div>
       <div class="devuse-island__rim"></div>
 
       <div class="row">
@@ -249,8 +222,8 @@
                 <stop offset="1" stop-color="#7c5cff" />
               </linearGradient>
             </defs>
-            <rect width="32" height="32" rx="9" fill="#0b1222" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
-            <path d="M16 7 8 25M16 7l8 18M11.1 18h9.8" stroke="#e8ecf6" stroke-opacity="0.86" stroke-width="2.2" stroke-linecap="round" />
+            <rect width="32" height="32" rx="9" fill="#05070f" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
+            <path d="M16 7 8 25M16 7l8 18M11.1 18h9.8" stroke="#e8ecf6" stroke-opacity="0.88" stroke-width="2.2" stroke-linecap="round" />
             <circle cx="16" cy="7" r="3.6" fill="url(#devuse-island-node)" />
             <circle cx="8" cy="25" r="2.6" fill="#e8ecf6" />
             <circle cx="24" cy="25" r="2.6" fill="#e8ecf6" />
@@ -258,9 +231,9 @@
           <div style="min-width: 0; flex: 1;">
             <div class="title-row">
               <span class="devuse-pulse-dot" id="dot"></span>
-              <div class="title" id="title">Devuse شغال</div>
+              <div class="title" id="title">Devuse</div>
             </div>
-            <div class="sub" id="sub">Ready</div>
+            <div class="sub" id="sub"></div>
           </div>
         </div>
         <div class="actions" id="actions"></div>
@@ -279,13 +252,14 @@
     function render(state) {
       if (!state) return;
       const expanded = state.mode === 'question' || state.mode === 'confirm';
+      const done = state.mode === 'result' && state.tone === 'ok';
+      const tone = state.tone === 'arming' ? 'arming' : state.tone === 'error' ? 'error' : done ? 'done' : '';
       cardEl.className = 'devuse-island'
         + (expanded ? ' is-expanded' : '')
-        + (state.tone === 'arming' ? ' tone-arming' : state.tone === 'error' ? ' tone-error' : '');
-      dot.className = 'devuse-pulse-dot'
-        + (state.tone === 'arming' ? ' arming' : state.tone === 'error' ? ' error' : '');
-      titleEl.textContent = state.title || 'Devuse شغال';
-      subEl.textContent = state.subtitle || '';
+        + (tone ? ' tone-' + tone : '');
+      dot.className = 'devuse-pulse-dot' + (tone ? ' ' + tone : '');
+      titleEl.textContent = state.title || 'Devuse';
+      subEl.textContent = expanded ? (state.subtitle || '') : '';
       actionsEl.innerHTML = '';
       optionsEl.innerHTML = '';
       optionsEl.style.display = 'none';
@@ -306,6 +280,11 @@
         btn.innerHTML = '<span class="red-square"></span>';
         btn.onclick = () => window.islandBridge.sendAction({ kind: 'stop', id: state.commandId });
         actionsEl.appendChild(btn);
+      } else if (state.mode === 'result') {
+        const g = document.createElement('span');
+        g.className = 'status-glyph ' + (state.tone === 'ok' ? 'ok' : 'bad');
+        g.textContent = state.tone === 'ok' ? '✓' : '✕';
+        actionsEl.appendChild(g);
       } else if (state.mode === 'confirm' && state.commandId) {
         const yes = document.createElement('button');
         yes.className = 'approve';

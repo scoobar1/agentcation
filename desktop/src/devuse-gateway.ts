@@ -13,6 +13,7 @@ import type {
   ModelRecoverResponse,
 } from '@devuse/engine'
 import { z } from 'zod'
+import { DirectVisionClient } from './devuse-direct-vision'
 
 const GatewayTaskSchema = z.object({
   id: z.string().min(1).max(64),
@@ -146,12 +147,19 @@ export function sanitizeOutgoingBrainRequest(req: ModelPlanRequest): ModelPlanRe
 
 export class GatewayBrainAdapter implements ModelAdapter {
   private readonly endpointUrl: string
+  private readonly directVision: DirectVisionClient
 
   constructor(
     serverUrl: string,
     private readonly fetchFn: FetchWithSession,
+    directVision?: DirectVisionClient,
   ) {
     this.endpointUrl = new URL('/api/devuse/brain', serverUrl).toString()
+    this.directVision = directVision ?? new DirectVisionClient(serverUrl, fetchFn)
+  }
+
+  async dispose(): Promise<void> {
+    await this.directVision.revokeLease()
   }
 
   async plan(req: ModelPlanRequest): Promise<ModelPlanResponse> {
@@ -186,135 +194,20 @@ export class GatewayBrainAdapter implements ModelAdapter {
     }
   }
 
+  /** Screenshots go DIRECTLY from the user's PC to OpenRouter via DirectVisionClient, NEVER through our server. */
   async describe(req: ModelDescribeRequest): Promise<ModelDescribeResponse> {
-    const payload = {
-      taskType: 'describe' as const,
-      text: req.text.slice(0, 1200),
-      imageDataUrl: req.imageDataUrl,
-      ...(req.locale ? { locale: req.locale } : {}),
-      clientVersion: req.clientVersion,
-    }
-    try {
-      const res = await this.fetchFn(this.endpointUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(28_000),
-      })
-      const data = await res.json().catch(() => null)
-      if (res.ok) {
-        const parsedOk = GatewayDescribeSuccessSchema.safeParse(data)
-        if (parsedOk.success) return parsedOk.data
-        return { ok: false, error: 'provider_error' }
-      }
-      if (res.status === 401) return { ok: false, error: 'unauthenticated' }
-      const parsedErr = GatewayErrorSchema.safeParse(data)
-      if (parsedErr.success) return parsedErr.data
-      const fallbackCode: GatewayErrorCode =
-        res.status === 429 ? 'rate_limited' : res.status === 503 ? 'disabled' : 'provider_error'
-      return { ok: false, error: fallbackCode }
-    } catch {
-      return { ok: false, error: 'unreachable' }
-    }
+    return this.directVision.describe(req)
   }
 
   async locate(req: ModelLocateRequest): Promise<ModelLocateResponse> {
-    const payload = {
-      taskType: 'locate' as const,
-      text: req.text.slice(0, 1200),
-      imageDataUrl: req.imageDataUrl,
-      ...(req.locale ? { locale: req.locale } : {}),
-      clientVersion: req.clientVersion,
-    }
-    try {
-      const res = await this.fetchFn(this.endpointUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(22_000),
-      })
-      const data = await res.json().catch(() => null)
-      if (res.ok) {
-        const parsedOk = GatewayLocateSuccessSchema.safeParse(data)
-        if (parsedOk.success) return parsedOk.data
-        return { ok: false, error: 'invalid_plan' }
-      }
-      if (res.status === 401) return { ok: false, error: 'unauthenticated' }
-      const parsedErr = GatewayErrorSchema.safeParse(data)
-      if (parsedErr.success) return parsedErr.data
-      const fallbackCode: GatewayErrorCode =
-        res.status === 429 ? 'rate_limited' : res.status === 503 ? 'disabled' : 'provider_error'
-      return { ok: false, error: fallbackCode }
-    } catch {
-      return { ok: false, error: 'unreachable' }
-    }
+    return this.directVision.locate(req)
   }
 
   async recover(req: ModelRecoverRequest): Promise<ModelRecoverResponse> {
-    const payload = {
-      taskType: 'recover' as const,
-      goal: req.goal.slice(0, 1200),
-      failedStep: req.failedStep.slice(0, 200),
-      failureReason: req.failureReason.slice(0, 240),
-      imageDataUrl: req.imageDataUrl,
-      ...(req.locale ? { locale: req.locale } : {}),
-      clientVersion: req.clientVersion,
-    }
-    try {
-      const res = await this.fetchFn(this.endpointUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(25_000),
-      })
-      const data = await res.json().catch(() => null)
-      if (res.ok) {
-        const parsedOk = GatewayRecoverSuccessSchema.safeParse(data)
-        if (parsedOk.success) return parsedOk.data
-        return { ok: false, error: 'invalid_plan' }
-      }
-      if (res.status === 401) return { ok: false, error: 'unauthenticated' }
-      const parsedErr = GatewayErrorSchema.safeParse(data)
-      if (parsedErr.success) return parsedErr.data
-      const fallbackCode: GatewayErrorCode =
-        res.status === 429 ? 'rate_limited' : res.status === 503 ? 'disabled' : 'provider_error'
-      return { ok: false, error: fallbackCode }
-    } catch {
-      return { ok: false, error: 'unreachable' }
-    }
+    return this.directVision.recover(req)
   }
 
   async nextStep(req: ModelNextStepRequest): Promise<ModelNextStepResponse> {
-    const payload = {
-      taskType: 'next_step' as const,
-      goal: req.goal.slice(0, 1200),
-      history: req.history.slice(-8).map((h) => h.slice(0, 200)),
-      imageDataUrl: req.imageDataUrl,
-      ...(req.activeWindowTitle ? { activeWindowTitle: req.activeWindowTitle.slice(0, 120) } : {}),
-      ...(req.locale ? { locale: req.locale } : {}),
-      clientVersion: req.clientVersion,
-    }
-    try {
-      const res = await this.fetchFn(this.endpointUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(25_000),
-      })
-      const data = await res.json().catch(() => null)
-      if (res.ok) {
-        const parsedOk = GatewayNextStepSuccessSchema.safeParse(data)
-        if (parsedOk.success) return parsedOk.data
-        return { ok: false, error: 'invalid_plan' }
-      }
-      if (res.status === 401) return { ok: false, error: 'unauthenticated' }
-      const parsedErr = GatewayErrorSchema.safeParse(data)
-      if (parsedErr.success) return parsedErr.data
-      const fallbackCode: GatewayErrorCode =
-        res.status === 429 ? 'rate_limited' : res.status === 503 ? 'disabled' : 'provider_error'
-      return { ok: false, error: fallbackCode }
-    } catch {
-      return { ok: false, error: 'unreachable' }
-    }
+    return this.directVision.nextStep(req)
   }
 }

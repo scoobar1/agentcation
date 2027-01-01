@@ -66,14 +66,101 @@ export const DEFAULT_PRIVACY_DENYLIST = [
   'keepass',
   'lastpass',
   'dashlane',
+  'keychain',
+  'credential',
+  'authenticator',
+  'metamask',
+  'wallet',
   'bank',
   'banking',
   'paypal',
+  'checkout',
+  'payment',
+  'billing',
+  '.env',
   'incognito',
   'inprivate',
   'private browsing',
   'تصفح متخفي',
 ];
+
+const USER_EXPLICIT_SEND_RE =
+  /(?:\b(?:send|submit|ask|post|reply|press\s+enter)\b|ابعت|ابعث|ارسل|أرسل|ارسله|اسال|اسأل|اساله|اسأله|رد\s+عليه|اضغط\s+انتر|ابعتله)/i;
+
+const SENSITIVE_DELETE_RE =
+  /(?:\b(?:delete|remove|erase|trash|drop|destroy|format|wipe|uninstall)\b|حذف|احذف|امسح|مسح|ازالة|إزالة)/i;
+const SENSITIVE_PUBLISH_RE =
+  /(?:\b(?:publish|deploy|release|push\s+to\s+prod|ship)\b|نشر|انشر|ارفع\s+على\s+الانتاج)/i;
+const SENSITIVE_PAYMENT_RE =
+  /(?:\b(?:pay|pay\s+now|checkout|purchase|buy\s+now|place\s+order|confirm\s+payment|subscribe|transfer\s+money)\b|دفع|ادفع|اتمام\s+الدفع|إتمام\s+الدفع|شراء|اشترى|اشتري|تحويل\s+فلوس)/i;
+const SENSITIVE_SEND_TARGET_RE =
+  /(?:\b(?:send|submit|post|tweet|email|mail)\b|ارسال|إرسال|ابعت|نشر)/i;
+
+export interface ActionConfirmationDecision {
+  requiresConfirmation: boolean;
+  category?: 'delete' | 'publish' | 'payment' | 'model_decided_send';
+  reason?: string;
+}
+
+/**
+ * Confirmation policy:
+ * - Delete, publish, and payment actions ALWAYS require confirmation.
+ * - Sending/submitting: NO extra confirmation when the user explicitly dictated
+ *   sending in their command; STILL confirm when the model decided to send on its own.
+ */
+export function classifySensitiveActionConfirmation(params: {
+  tool: string;
+  userPrompt: string;
+  targetText?: string;
+  submit?: boolean;
+}): ActionConfirmationDecision {
+  const target = (params.targetText || '').trim();
+  const prompt = (params.userPrompt || '').trim();
+
+  if (params.tool === 'click_on_screen') {
+    if (SENSITIVE_PAYMENT_RE.test(target)) {
+      return {
+        requiresConfirmation: true,
+        category: 'payment',
+        reason: `تأكيد إجراء دفع/شراء: "${target}"`,
+      };
+    }
+    if (SENSITIVE_DELETE_RE.test(target)) {
+      return {
+        requiresConfirmation: true,
+        category: 'delete',
+        reason: `تأكيد إجراء حذف: "${target}"`,
+      };
+    }
+    if (SENSITIVE_PUBLISH_RE.test(target)) {
+      return {
+        requiresConfirmation: true,
+        category: 'publish',
+        reason: `تأكيد إجراء نشر/إطلاق: "${target}"`,
+      };
+    }
+    if (SENSITIVE_SEND_TARGET_RE.test(target) && !USER_EXPLICIT_SEND_RE.test(prompt)) {
+      return {
+        requiresConfirmation: true,
+        category: 'model_decided_send',
+        reason: `الموديل اقترح الضغط على "${target}" (إرسال لم تطلبه صراحة) — هل توافق؟`,
+      };
+    }
+    return { requiresConfirmation: false };
+  }
+
+  if ((params.tool === 'ask_in_app' || params.tool === 'type_text') && params.submit === true) {
+    if (!USER_EXPLICIT_SEND_RE.test(prompt)) {
+      return {
+        requiresConfirmation: true,
+        category: 'model_decided_send',
+        reason: 'الموديل اقترح إرسال الرسالة تلقائياً بدون طلب إرسال صريح منك — هل توافق؟',
+      };
+    }
+  }
+
+  return { requiresConfirmation: false };
+}
 
 /** Ensure describe_screen never uses a UI-TARS control model. */
 export function selectDescribeModel(configured?: string): string {

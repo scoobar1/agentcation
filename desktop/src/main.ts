@@ -58,6 +58,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   app.on('before-quit', () => {
     isQuitting = true
+    devuseHost?.restoreRealCursorSync()
     devuseQuickChat?.destroy()
     devuseHost?.dispose()
     globalShortcut.unregisterAll()
@@ -80,6 +81,7 @@ function registerProtocol() {
 
 function start() {
   lockDownSession()
+  process.on('exit', () => devuseHost?.restoreRealCursorSync())
   createWindow()
   devuseHost = new DevuseHostService(() => mainWindow)
   devuseHost.registerIpc()
@@ -115,6 +117,8 @@ function start() {
     show: showWindow,
     openQuickChat: () => devuseQuickChat?.toggle(),
     openDevuseSettings: () => void devuseHost?.openSettingsModal(),
+    runCursorDemo: () => devuseHost?.runCursorDemo(),
+    restoreMouseCursor: () => void devuseHost?.forceRestoreRealCursor(),
     navigate: (p) => navigateTo(p),
     checkForUpdates: checkForUpdatesManually,
     quit: () => {

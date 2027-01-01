@@ -5,6 +5,8 @@ export interface TrayActions {
   show(): void
   openQuickChat(): void
   openDevuseSettings(): void
+  runCursorDemo(): void
+  restoreMouseCursor(): void
   navigate(path: string): void
   checkForUpdates(): void
   quit(): void
@@ -18,6 +20,8 @@ export function createTray(actions: TrayActions): Tray {
   const build = () =>
     Menu.buildFromTemplate([
       { label: 'Devuse Quick Chat (Ctrl+Shift+U)', click: () => actions.openQuickChat() },
+      { label: 'Cursor demo', click: () => actions.runCursorDemo() },
+      { label: 'Restore my mouse cursor', click: () => actions.restoreMouseCursor() },
       { label: 'Devuse Settings (Chrome & Projects)', click: () => actions.openDevuseSettings() },
       { label: 'Open Agentication', click: () => actions.show() },
       { type: 'separator' },

@@ -1,14 +1,17 @@
 import {
   ensureAnyVisibleAppForeground,
+  getFocusedKeyboardLayoutInfo,
   getForegroundWindowInfo,
   pressWinKey,
   withEnglishKeyboard,
+  type KeyboardLayoutInfo,
 } from './winInput';
 import { assertVisibleAndActive } from './visibilityGate';
 import { runInPsWorker } from './psWorker';
 
 export interface TypingDeps {
   getForegroundWindow(): Promise<{ hwnd: number; pid: number; title: string } | null>;
+  getFocusedKeyboardLayout?: () => Promise<KeyboardLayoutInfo | null>;
   withEnglishKeyboard<T>(fn: () => Promise<T>): Promise<T>;
   typeAscii(chunk: string): Promise<void>;
   readClipboard(): Promise<string>;
@@ -17,10 +20,18 @@ export interface TypingDeps {
   sleep(ms: number): Promise<void>;
 }
 
+export interface TypeTextOptions {
+  /** Prefer clipboard paste (Ctrl+V) even for ASCII text, restoring the user's clipboard afterwards. */
+  preferPaste?: boolean;
+  /** Skip visibility gate (for internal/test harnesses only). */
+  skipVisibilityGate?: boolean;
+}
+
 export interface TypingResult {
   ok: boolean;
   mode?: 'ascii' | 'clipboard';
   chunks?: number;
+  detectedLayout?: KeyboardLayoutInfo | null;
   reason?: 'no_foreground' | 'disallowed_key' | 'empty_text' | 'error';
   summary: string;
 }
@@ -71,6 +82,8 @@ const ALLOWED_KEY_MAP: Record<string, string> = {
   'shift+end': 'Shift+End',
   'ctrl+backspace': 'Ctrl+Backspace',
   'ctrl+delete': 'Ctrl+Delete',
+  'ctrl+insert': 'Ctrl+Insert',
+  'shift+insert': 'Shift+Insert',
   'ctrl+shift+delete': 'Ctrl+Shift+Delete',
   'ctrl+shift+esc': 'Ctrl+Shift+Esc',
   // Browser / Tabs / Zoom / DevTools
@@ -244,9 +257,9 @@ export function chunkText(text: string, maxLen = 200): string[] {
   return out;
 }
 
-async function readWindowsClipboard(): Promise<string> {
+export async function readWindowsClipboard(): Promise<string> {
   const out = await runInPsWorker(
-    'Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue; $t=[System.Windows.Forms.Clipboard]::GetText(); if($null -eq $t){$t=""}; @{t=$t}|ConvertTo-Json -Compress',
+    '$t=[DevuseWin.Native]::ReadClipboardText(); if($null -eq $t){$t=""}; @{t=$t}|ConvertTo-Json -Compress',
     4000,
   );
   try {
@@ -257,17 +270,134 @@ async function readWindowsClipboard(): Promise<string> {
   }
 }
 
-async function writeWindowsClipboard(text: string): Promise<void> {
+export async function writeWindowsClipboard(text: string): Promise<void> {
   const b64 = Buffer.from(text, 'utf8').toString('base64');
   await runInPsWorker(
-    `Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue; $s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')); if($s.Length -eq 0){[System.Windows.Forms.Clipboard]::Clear()}else{[System.Windows.Forms.Clipboard]::SetText($s)}`,
+    `$s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')); [void][DevuseWin.Native]::WriteClipboardText($s)`,
     4000,
   );
+}
+
+const WIN32_VK_MAP: Record<string, number> = {
+  Ctrl: 0x11,
+  Shift: 0x10,
+  Alt: 0x12,
+  Win: 0x5b,
+  Enter: 0x0d,
+  Tab: 0x09,
+  Esc: 0x1b,
+  Space: 0x20,
+  Backspace: 0x08,
+  Delete: 0x2e,
+  Insert: 0x2d,
+  Home: 0x24,
+  End: 0x23,
+  PageUp: 0x21,
+  PageDown: 0x22,
+  Up: 0x26,
+  Down: 0x28,
+  Left: 0x25,
+  Right: 0x27,
+  F1: 0x70,
+  F2: 0x71,
+  F3: 0x72,
+  F4: 0x73,
+  F5: 0x74,
+  F6: 0x75,
+  F7: 0x76,
+  F8: 0x77,
+  F9: 0x78,
+  F10: 0x79,
+  F11: 0x7a,
+  F12: 0x7b,
+  '0': 0x30,
+  '1': 0x31,
+  '2': 0x32,
+  '3': 0x33,
+  '4': 0x34,
+  '5': 0x35,
+  '6': 0x36,
+  '7': 0x37,
+  '8': 0x38,
+  '9': 0x39,
+  A: 0x41,
+  B: 0x42,
+  C: 0x43,
+  D: 0x44,
+  E: 0x45,
+  F: 0x46,
+  G: 0x47,
+  H: 0x48,
+  I: 0x49,
+  J: 0x4a,
+  K: 0x4b,
+  L: 0x4c,
+  M: 0x4d,
+  N: 0x4e,
+  O: 0x4f,
+  P: 0x50,
+  Q: 0x51,
+  R: 0x52,
+  S: 0x53,
+  T: 0x54,
+  U: 0x55,
+  V: 0x56,
+  W: 0x57,
+  X: 0x58,
+  Y: 0x59,
+  Z: 0x5a,
+  ';': 0xba,
+  '=': 0xbb,
+  ',': 0xbc,
+  '-': 0xbd,
+  '.': 0xbe,
+  '/': 0xbf,
+  '`': 0xc0,
+  '[': 0xdb,
+  '\\': 0xdc,
+  ']': 0xdd,
+};
+
+const WIN32_EXTENDED_VKS = new Set<number>([
+  0x21, // PageUp
+  0x22, // PageDown
+  0x23, // End
+  0x24, // Home
+  0x25, // Left
+  0x26, // Up
+  0x27, // Right
+  0x28, // Down
+  0x2d, // Insert
+  0x2e, // Delete
+  0x5b, // LeftWin
+]);
+
+async function sendWin32KeyChord(canonicalKey: string): Promise<boolean> {
+  const parts = canonicalKey.split('+');
+  const vks = parts.map((p) => WIN32_VK_MAP[p]).filter((v): v is number => typeof v === 'number');
+  if (vks.length !== parts.length || vks.length === 0) return false;
+
+  const downCalls = vks.map((vk) => {
+    const flags = WIN32_EXTENDED_VKS.has(vk) ? 1 : 0; // KEYEVENTF_EXTENDEDKEY = 0x0001
+    return `[DevuseWin.Native]::keybd_event(${vk},0,${flags},0)`;
+  });
+  const upCalls = [...vks].reverse().map((vk) => {
+    const flags = (WIN32_EXTENDED_VKS.has(vk) ? 1 : 0) | 2; // KEYEVENTF_KEYUP = 0x0002
+    return `[DevuseWin.Native]::keybd_event(${vk},0,${flags},0)`;
+  });
+  const script = [...downCalls, 'Start-Sleep -Milliseconds 35', ...upCalls].join('; ');
+  await runInPsWorker(script, 4000);
+  return true;
 }
 
 async function sendNutKeys(canonicalKey: string): Promise<void> {
   if (canonicalKey === 'Win') {
     await pressWinKey();
+    return;
+  }
+  // Prefer direct Win32 keybd_event so Ctrl+V / shortcuts work reliably in Windows Terminal,
+  // PowerShell, UWP, and Electron regardless of nut-js scan-code quirks.
+  if (await sendWin32KeyChord(canonicalKey)) {
     return;
   }
   const { Key, keyboard } = await import('@computer-use/nut-js');
@@ -282,6 +412,7 @@ async function sendNutKeys(canonicalKey: string): Promise<void> {
     Space: Key.Space,
     Backspace: Key.Backspace,
     Delete: Key.Delete,
+    Insert: Key.Insert,
     Home: Key.Home,
     End: Key.End,
     PageUp: Key.PageUp,
@@ -365,6 +496,7 @@ async function sendNutKeys(canonicalKey: string): Promise<void> {
 
 export const realTypingDeps: TypingDeps = {
   getForegroundWindow: getForegroundWindowInfo,
+  getFocusedKeyboardLayout: getFocusedKeyboardLayoutInfo,
   withEnglishKeyboard,
   typeAscii: async (chunk) => {
     const { keyboard } = await import('@computer-use/nut-js');
@@ -383,12 +515,22 @@ export const realTypingDeps: TypingDeps = {
 };
 
 /**
- * Type text into the verified foreground window without logging the text itself.
- * ASCII uses keyboard.type under withEnglishKeyboard; non-ASCII uses clipboard + Ctrl+V
- * and always restores the previous clipboard content.
+ * Type or paste text into the verified foreground window without logging the text itself.
+ * - Detects the focused window's keyboard layout before acting.
+ * - When `opts.preferPaste` is true (e.g. commands) OR text is non-ASCII, pastes via
+ *   clipboard + Ctrl+V (with English layout guard so Ctrl+V works regardless of Arabic/English
+ *   layout) and always restores both the previous clipboard content and keyboard layout.
+ * - When typing ASCII keys directly, switches to English layout via `withEnglishKeyboard`
+ *   and restores the original layout afterwards.
  */
-export async function typeText(text: string, deps: TypingDeps = realTypingDeps): Promise<TypingResult> {
-  await assertVisibleAndActive('كتابة نص');
+export async function typeText(
+  text: string,
+  deps: TypingDeps = realTypingDeps,
+  opts: TypeTextOptions = {},
+): Promise<TypingResult> {
+  if (!opts.skipVisibilityGate) {
+    await assertVisibleAndActive('كتابة نص');
+  }
   if (!text) {
     return { ok: false, reason: 'empty_text', summary: 'النص فارغ.' };
   }
@@ -404,19 +546,33 @@ export async function typeText(text: string, deps: TypingDeps = realTypingDeps):
     };
   }
 
+  // Always detect the focused window's keyboard layout before typing or pasting
+  const detectedLayout = deps.getFocusedKeyboardLayout
+    ? await deps.getFocusedKeyboardLayout().catch(() => null)
+    : null;
+
   const chunks = chunkText(text, 200);
-  if (isAsciiText(text)) {
+  const useClipboard = opts.preferPaste === true || !isAsciiText(text);
+
+  if (!useClipboard) {
     try {
       await deps.withEnglishKeyboard(async () => {
         for (const c of chunks) {
           await deps.typeAscii(c);
         }
       });
-      return { ok: true, mode: 'ascii', chunks: chunks.length, summary: `تمت كتابة النص (${chunks.length} جزء).` };
+      return {
+        ok: true,
+        mode: 'ascii',
+        chunks: chunks.length,
+        detectedLayout,
+        summary: `تمت كتابة النص (${chunks.length} جزء).`,
+      };
     } catch (err) {
       return {
         ok: false,
         mode: 'ascii',
+        detectedLayout,
         reason: 'error',
         summary: err instanceof Error ? err.message : String(err),
       };
@@ -425,16 +581,26 @@ export async function typeText(text: string, deps: TypingDeps = realTypingDeps):
 
   const previousClipboard = await deps.readClipboard();
   try {
-    for (const c of chunks) {
-      await deps.writeClipboard(c);
-      await deps.pressKeys('Ctrl+V');
-      await deps.sleep(60);
-    }
-    return { ok: true, mode: 'clipboard', chunks: chunks.length, summary: `تم لصق النص (${chunks.length} جزء).` };
+    await deps.withEnglishKeyboard(async () => {
+      for (const c of chunks) {
+        await deps.writeClipboard(c);
+        await deps.sleep(30);
+        await deps.pressKeys('Ctrl+V');
+        await deps.sleep(150);
+      }
+    });
+    return {
+      ok: true,
+      mode: 'clipboard',
+      chunks: chunks.length,
+      detectedLayout,
+      summary: `تم لصق النص (${chunks.length} جزء).`,
+    };
   } catch (err) {
     return {
       ok: false,
       mode: 'clipboard',
+      detectedLayout,
       reason: 'error',
       summary: err instanceof Error ? err.message : String(err),
     };
@@ -443,9 +609,24 @@ export async function typeText(text: string, deps: TypingDeps = realTypingDeps):
   }
 }
 
+/** Paste text via clipboard + Ctrl+V and restore the user's clipboard afterwards. */
+export async function pasteText(
+  text: string,
+  deps: TypingDeps = realTypingDeps,
+  opts: Omit<TypeTextOptions, 'preferPaste'> = {},
+): Promise<TypingResult> {
+  return typeText(text, deps, { ...opts, preferPaste: true });
+}
+
 /** Press an allowlisted key or shortcut in the active foreground window. */
-export async function pressKeys(rawKeys: string, deps: TypingDeps = realTypingDeps): Promise<TypingResult> {
-  await assertVisibleAndActive('ضغط مفاتيح');
+export async function pressKeys(
+  rawKeys: string,
+  deps: TypingDeps = realTypingDeps,
+  opts: { skipVisibilityGate?: boolean } = {},
+): Promise<TypingResult> {
+  if (!opts.skipVisibilityGate) {
+    await assertVisibleAndActive('ضغط مفاتيح');
+  }
   const canonical = normalizeAllowedKey(rawKeys);
   if (!canonical) {
     return {
@@ -467,10 +648,13 @@ export async function pressKeys(rawKeys: string, deps: TypingDeps = realTypingDe
       };
     }
   }
+  const detectedLayout = deps.getFocusedKeyboardLayout
+    ? await deps.getFocusedKeyboardLayout().catch(() => null)
+    : null;
   await deps.withEnglishKeyboard(async () => {
     await deps.pressKeys(canonical);
   });
-  return { ok: true, summary: `تم ضغط ${canonical}.` };
+  return { ok: true, detectedLayout, summary: `تم ضغط ${canonical}.` };
 }
 
 /**

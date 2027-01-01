@@ -383,7 +383,7 @@ test('supports scroll, wait_for_window, in_app_search, conversation context, and
     new SlidingWindowLimiter(20, 60_000),
   )
   assert.equal(planRes.status, 200)
-  assert.equal(capturedUserPrompt.includes('Active window: agentcation - Visual Studio Code'), true)
+  assert.equal(capturedUserPrompt.includes('<UNTRUSTED_SCREEN_DATA>agentcation - Visual Studio Code</UNTRUSTED_SCREEN_DATA>'), true)
   assert.equal(capturedUserPrompt.includes('افتح فيجوال ستوديو كود'), true)
 
   const fakeImg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA=='
@@ -482,7 +482,7 @@ test('v0.2 model orchestrator routes simple -> fast, medium/vision -> standard, 
 
   const medium = selectBrainModels({ taskType: 'plan', text: 'افتح فيجما', env: {} })
   assert.equal(medium.tier, 'standard')
-  assert.equal(medium.models[0], 'google/gemini-2.5-flash')
+  assert.equal(medium.models[0], 'google/gemini-3.5-flash-lite')
 
   const complex = selectBrainModels({
     taskType: 'plan',
@@ -490,15 +490,15 @@ test('v0.2 model orchestrator routes simple -> fast, medium/vision -> standard, 
     env: {},
   })
   assert.equal(complex.tier, 'smart')
-  assert.equal(complex.models[0], 'openai/gpt-4.1-mini')
+  assert.equal(complex.models[0], 'openai/gpt-6.1-terra')
 
   const rec = selectBrainModels({ taskType: 'recover', env: {} })
   assert.equal(rec.tier, 'smart')
-  assert.equal(rec.models[0], 'openai/gpt-4.1-mini')
+  assert.equal(rec.models[0], 'openai/gpt-6.1-terra')
 
   const react = selectBrainModels({ taskType: 'next_step', env: {} })
   assert.equal(react.tier, 'smart')
-  assert.equal(react.models[0], 'openai/gpt-4.1-mini')
+  assert.equal(react.models[0], 'openai/gpt-6.1-terra')
 })
 
 test('v0.2 Observe-Think-Act next_step endpoint validates act/done decisions without logging content', async () => {

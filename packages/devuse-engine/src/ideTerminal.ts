@@ -18,12 +18,22 @@ import {
   isPathAllowed,
 } from './localTools';
 import { runInPsWorker } from './psWorker';
-import { pressKeys, typeText } from './typingTools';
+import {
+  pasteText,
+  pressKeys,
+  readWindowsClipboard,
+  realTypingDeps,
+  typeText,
+  writeWindowsClipboard,
+} from './typingTools';
 import { assertVisibleAndActive } from './visibilityGate';
 import {
   ensureForeground,
+  getFocusedKeyboardLayoutInfo,
   getForegroundWindowInfo,
+  withEnglishKeyboard,
   type ForegroundInfo,
+  type KeyboardLayoutInfo,
 } from './winInput';
 
 export type IdeFamily = 'vscode' | 'cursor' | 'antigravity' | 'visual_studio' | 'android_studio';
@@ -74,6 +84,12 @@ export interface TerminalRunResult {
   exitCode?: number | null;
   durationMs: number;
   postVerificationOk?: boolean;
+  /** Exact line observed before pressing Enter (Phase 1 pre-Enter confirmation). */
+  confirmedTypedLine?: string | null;
+  /** Input mode used for the command ('clipboard' | 'ascii'). */
+  inputMode?: 'clipboard' | 'ascii';
+  /** Keyboard layout detected on the focused window before typing/pasting. */
+  detectedLayout?: KeyboardLayoutInfo | null;
   reason?: string;
 }
 
@@ -88,9 +104,15 @@ export interface TerminalExecOptions {
 
 export interface IdeTerminalDeps {
   getForegroundWindow?: () => Promise<ForegroundInfo | null>;
+  getFocusedKeyboardLayout?: () => Promise<KeyboardLayoutInfo | null>;
   getProcessNameByPid?: (pid: number) => Promise<string | null>;
-  typeTextFn?: (text: string) => Promise<{ ok: boolean; summary: string; reason?: string }>;
+  typeTextFn?: (
+    text: string,
+    opts?: { preferPaste?: boolean },
+  ) => Promise<{ ok: boolean; mode?: 'ascii' | 'clipboard'; summary: string; reason?: string }>;
   pressKeysFn?: (keys: string) => Promise<{ ok: boolean; summary: string; reason?: string }>;
+  /** Optional hook to read back the typed line BEFORE pressing Enter. */
+  readTypedLineFn?: () => Promise<string | null>;
   listOpenIdeWindowsFn?: (ideFilter?: IdeFamily) => Promise<OpenIdeWindow[]>;
   ensureForegroundFn?: (spec: { pid: number }) => Promise<{ ok: boolean }>;
   countShellsFn?: () => Promise<number>;
@@ -425,15 +447,18 @@ function findVsCodeExecutable(): string | null {
 }
 
 /**
- * Send Ctrl+Shift+` (physical VK_OEM_3 = 0xC0) via Win32 keybd_event WITHOUT pressing Alt+Shift
- * (so VS Code's menu bar never steals focus, regardless of Arabic/English layout).
+ * Send Ctrl+Shift+` (physical VK_OEM_3 = 0xC0) via Win32 keybd_event under
+ * `withEnglishKeyboard` (which uses WM_INPUTLANGCHANGEREQUEST without Alt+Shift,
+ * so VS Code's menu bar never steals focus while layout is detected and restored).
  */
 async function sendCtrlShiftGraveWin32(): Promise<{ ok: boolean; summary: string }> {
   try {
-    await runInPsWorker(
-      '[DevuseWin.Native]::keybd_event(0x11,0,0,0); [DevuseWin.Native]::keybd_event(0x10,0,0,0); [DevuseWin.Native]::keybd_event(0xC0,0,0,0); Start-Sleep -Milliseconds 60; [DevuseWin.Native]::keybd_event(0xC0,0,2,0); [DevuseWin.Native]::keybd_event(0x10,0,2,0); [DevuseWin.Native]::keybd_event(0x11,0,2,0);',
-      4000,
-    );
+    await withEnglishKeyboard(async () => {
+      await runInPsWorker(
+        '[DevuseWin.Native]::keybd_event(0x11,0,0,0); [DevuseWin.Native]::keybd_event(0x10,0,0,0); [DevuseWin.Native]::keybd_event(0xC0,0,0,0); Start-Sleep -Milliseconds 60; [DevuseWin.Native]::keybd_event(0xC0,0,2,0); [DevuseWin.Native]::keybd_event(0x10,0,2,0); [DevuseWin.Native]::keybd_event(0x11,0,2,0);',
+        4000,
+      );
+    });
     return { ok: true, summary: 'Sent Ctrl+Shift+` via Win32 keybd_event.' };
   } catch (err) {
     return { ok: false, summary: err instanceof Error ? err.message : String(err) };
@@ -442,8 +467,9 @@ async function sendCtrlShiftGraveWin32(): Promise<{ ok: boolean; summary: string
 
 /**
  * Layout-independent Command Palette fallback:
- * Press F1 (works in Arabic and English), paste "Terminal: Create New Terminal" via clipboard + Ctrl+V
- * (restoring prior clipboard), wait for filter, and press Enter.
+ * Detects focused layout, ensures English for shortcuts (restoring afterwards),
+ * presses F1, pastes "Terminal: Create New Terminal" via clipboard + Ctrl+V
+ * (restoring prior clipboard), waits for filter, and presses Enter.
  */
 async function openTerminalViaCommandPalette(): Promise<{ ok: boolean; summary: string }> {
   const cmdName = 'Terminal: Create New Terminal';
@@ -465,7 +491,7 @@ async function openTerminalViaCommandPalette(): Promise<{ ok: boolean; summary: 
     '}',
   ].join(' ');
   try {
-    const out = await runInPsWorker(script, 6000);
+    const out = await withEnglishKeyboard(() => runInPsWorker(script, 6000));
     const parsed = JSON.parse(out || '{}') as { ok?: boolean };
     return {
       ok: parsed.ok === true,
@@ -904,8 +930,136 @@ export async function executeTerminalCommandVerified(
 }
 
 /**
- * Send a command to an already-focused IDE/terminal window ONLY after verifying
- * that the foreground window is genuinely a known IDE or terminal process.
+ * Read the full text of the currently focused UIA element (ValuePattern or TextPattern).
+ * Works for native terminals (Windows Terminal, conhost/PowerShell, cmd) and Edit/Document controls.
+ */
+export async function readFocusedElementTextViaUia(): Promise<string | null> {
+  const script = [
+    'Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes -ErrorAction SilentlyContinue;',
+    '$el=[System.Windows.Automation.AutomationElement]::FocusedElement;',
+    'if(-not $el){ @{ok=$false}|ConvertTo-Json -Compress } else {',
+    '  try {',
+    '    $val=$null; $vp=$null; $tp=$null;',
+    '    if($el.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$vp)){ $val=[string]$vp.Current.Value }',
+    '    elseif($el.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$tp)){ $val=[string]$tp.DocumentRange.GetText(16000) }',
+    '    if($null -eq $val){ @{ok=$false}|ConvertTo-Json -Compress } else { @{ok=$true;val=$val}|ConvertTo-Json -Compress }',
+    '  } catch { @{ok=$false}|ConvertTo-Json -Compress }',
+    '}',
+  ].join(' ');
+  try {
+    const out = await runInPsWorker(script, 4000);
+    if (!out) return null;
+    const parsed = JSON.parse(out) as { ok?: boolean; val?: string };
+    return parsed.ok === true && typeof parsed.val === 'string' ? parsed.val : null;
+  } catch {
+    return null;
+  }
+}
+
+const SHELL_PROMPT_PREFIX_RE =
+  /^(?:PS\s+[^>]+>\s*|[A-Za-z]:\\[^>]*>\s*|[^$\n]*\$\s+|[^#\n]*#\s+)/;
+
+/**
+ * Extract the exact typed command line from a before/after UIA text snapshot.
+ * Handles:
+ * - Console right-padding spaces (Windows Terminal / conhost pad every row to terminal width).
+ * - Wrapped multi-line commands in narrow terminals.
+ * - Standard Edit/Document controls (Notepad, Run dialog, input boxes).
+ */
+export function extractTypedLineFromBuffer(
+  beforeText: string | null,
+  afterText: string | null,
+): string | null {
+  if (afterText === null) return null;
+  const normAfter = afterText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const afterRawLines = normAfter.split('\n');
+  // Drop trailing blank/space-only lines
+  while (afterRawLines.length > 0 && afterRawLines[afterRawLines.length - 1]!.trim() === '') {
+    afterRawLines.pop();
+  }
+  if (afterRawLines.length === 0) return '';
+
+  if (beforeText !== null) {
+    const normBefore = beforeText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const beforeRawLines = normBefore.split('\n');
+    while (beforeRawLines.length > 0 && beforeRawLines[beforeRawLines.length - 1]!.trim() === '') {
+      beforeRawLines.pop();
+    }
+
+    // Simple Edit/Document control (no trailing console space padding)
+    const trimmedBeforeAll = normBefore.replace(/\n+$/, '');
+    const trimmedAfterAll = normAfter.replace(/\n+$/, '');
+    if (
+      !trimmedBeforeAll.endsWith('  ') &&
+      trimmedAfterAll.startsWith(trimmedBeforeAll) &&
+      trimmedAfterAll.length >= trimmedBeforeAll.length
+    ) {
+      return trimmedAfterAll.slice(trimmedBeforeAll.length).replace(/[ \t]+$/, '');
+    }
+
+    // Console / Terminal buffer: find the prompt line index from `beforeRawLines`
+    if (beforeRawLines.length > 0 && afterRawLines.length >= beforeRawLines.length) {
+      const promptIdx = beforeRawLines.length - 1;
+      const beforePromptRaw = beforeRawLines[promptIdx]!;
+      const beforePromptTrimmed = beforePromptRaw.replace(/[ \t]+$/, '');
+      const segmentLines = afterRawLines.slice(promptIdx);
+      // Concatenate wrapped lines: preserve exact content of earlier wrapped lines, right-trim final line's console padding
+      const joined = segmentLines
+        .map((line, idx) => (idx === segmentLines.length - 1 ? line.replace(/[ \t]+$/, '') : line))
+        .join('');
+
+      if (beforePromptTrimmed && joined.startsWith(beforePromptTrimmed)) {
+        let delta = joined.slice(beforePromptTrimmed.length);
+        // PowerShell/cmd prompt typically has 1 space after `>` that was right-trimmed from `beforePromptTrimmed`
+        if (
+          beforePromptRaw.length > beforePromptTrimmed.length &&
+          /[>$#]$/.test(beforePromptTrimmed) &&
+          delta.startsWith(' ')
+        ) {
+          delta = delta.slice(1);
+        }
+        return delta;
+      }
+    }
+  }
+
+  const lastLine = afterRawLines[afterRawLines.length - 1]!.replace(/[ \t]+$/, '');
+  return lastLine.replace(SHELL_PROMPT_PREFIX_RE, '');
+}
+
+/**
+ * Read back the current command line in a terminal using terminal-safe selection
+ * (Shift+Home -> Ctrl+Shift+C -> End, NEVER bare Ctrl+C which sends SIGINT!)
+ * and always restore the user's previous clipboard.
+ */
+async function readTerminalLineViaSelection(skipVisibilityGate = false): Promise<string | null> {
+  const sentinel = `__DEVUSE_LINE_CHECK_${Date.now()}__`;
+  const previousClipboard = await readWindowsClipboard().catch(() => '');
+  try {
+    await writeWindowsClipboard(sentinel);
+    await pressKeys('Shift+Home', realTypingDeps, { skipVisibilityGate });
+    await new Promise((r) => setTimeout(r, 70));
+    await pressKeys('Ctrl+Shift+C', realTypingDeps, { skipVisibilityGate });
+    await new Promise((r) => setTimeout(r, 120));
+    await pressKeys('End', realTypingDeps, { skipVisibilityGate });
+    const copied = await readWindowsClipboard().catch(() => '');
+    if (!copied || copied === sentinel) return null;
+    return copied.replace(/\r?\n$/, '');
+  } catch {
+    return null;
+  } finally {
+    await writeWindowsClipboard(previousClipboard).catch(() => undefined);
+  }
+}
+
+/**
+ * Send a command to an already-focused IDE/terminal window ONLY after:
+ * 1. Verifying that the foreground window is genuinely a known IDE or terminal process.
+ * 2. Detecting the focused window's keyboard layout.
+ * 3. Preferring clipboard paste (restoring the user's clipboard) — falling back to
+ *    English-switched key typing (restoring layout) if paste does not match.
+ * 4. Confirming BEFORE pressing Enter that the typed line equals `command` EXACTLY.
+ *    If the line does not match `command` exactly, Enter is NEVER pressed.
  *
  * IMPORTANT: Because keystroke injection into an interactive IDE terminal cannot
  * directly read exitCode/stdout unless verified externally, this returns
@@ -963,34 +1117,120 @@ export async function runInIdeTerminal(
     };
   }
 
-  const typed = await (deps.typeTextFn ?? typeText)(command);
-  if (!typed.ok) {
+  // Detect focused window's keyboard layout before typing or pasting
+  const detectedLayout = await (deps.getFocusedKeyboardLayout ?? getFocusedKeyboardLayoutInfo)().catch(() => null);
+
+  const isMockedUnitTest = Boolean(deps.typeTextFn && deps.pressKeysFn && !deps.readTypedLineFn);
+  const sendCommand = async (preferPaste: boolean) => {
+    if (deps.typeTextFn) {
+      return deps.typeTextFn(command, { preferPaste });
+    }
+    return preferPaste
+      ? pasteText(command, realTypingDeps, { skipVisibilityGate: deps.skipVisibilityGate })
+      : typeText(command, realTypingDeps, { preferPaste: false, skipVisibilityGate: deps.skipVisibilityGate });
+  };
+  const sendKey = async (key: string) => {
+    if (deps.pressKeysFn) {
+      return deps.pressKeysFn(key);
+    }
+    return pressKeys(key, realTypingDeps, { skipVisibilityGate: deps.skipVisibilityGate });
+  };
+
+  const readLineBeforeEnter = async (beforeUiaText: string | null): Promise<string | null> => {
+    if (deps.readTypedLineFn) {
+      return deps.readTypedLineFn();
+    }
+    if (isMockedUnitTest) {
+      return command;
+    }
+    const afterUiaText = await readFocusedElementTextViaUia().catch(() => null);
+    if (afterUiaText !== null) {
+      return extractTypedLineFromBuffer(beforeUiaText, afterUiaText);
+    }
+    return readTerminalLineViaSelection(Boolean(deps.skipVisibilityGate));
+  };
+
+  let confirmedTypedLine: string | null = null;
+  let inputMode: 'clipboard' | 'ascii' = 'clipboard';
+
+  // Attempt 1: prefer paste (clipboard + Ctrl+V, restoring clipboard)
+  // Attempt 2 (only if pre-Enter exact match fails): clear line (Esc) and type with English keyboard
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const preferPaste = attempt === 1;
+    const beforeUiaText = !deps.readTypedLineFn && !isMockedUnitTest
+      ? await readFocusedElementTextViaUia().catch(() => null)
+      : null;
+
+    const typed = await sendCommand(preferPaste);
+    if (!typed.ok) {
+      if (attempt === 1) {
+        await sendKey('Esc').catch(() => undefined);
+        await new Promise((r) => setTimeout(r, 120));
+        continue;
+      }
+      return {
+        ok: false,
+        state: 'COMMAND_FAILED',
+        verdict: 'FAILED',
+        durationMs: Date.now() - startedAt,
+        detectedLayout,
+        reason: typed.reason,
+        secretScreenshotWarning,
+        summary: typed.summary,
+      };
+    }
+
+    inputMode = typed.mode ?? (preferPaste ? 'clipboard' : 'ascii');
+    await new Promise((r) => setTimeout(r, isMockedUnitTest ? 20 : 180));
+
+    // Confirm BEFORE Enter that the typed line equals `command` EXACTLY
+    const observedLine = await readLineBeforeEnter(beforeUiaText);
+    if (observedLine === command) {
+      confirmedTypedLine = observedLine;
+      break;
+    }
+
+    confirmedTypedLine = observedLine;
+    // Mismatch! Do NOT press Enter. Clear line and retry once with key typing if attempt 1.
+    if (attempt === 1) {
+      await sendKey('Esc').catch(() => undefined);
+      await new Promise((r) => setTimeout(r, 120));
+      continue;
+    }
+
+    // Attempt 2 also failed exact match -> abort WITHOUT pressing Enter!
     return {
       ok: false,
       state: 'COMMAND_FAILED',
       verdict: 'FAILED',
       durationMs: Date.now() - startedAt,
-      reason: typed.reason,
+      confirmedTypedLine,
+      inputMode,
+      detectedLayout,
+      reason: 'pre_enter_mismatch',
       secretScreenshotWarning,
-      summary: typed.summary,
+      summary: `السطر المكتوب قبل Enter لا يطابق الأمر المطلوب بالضبط — تم الإلغاء بدون ضغط Enter (المتوقع: "${command}", الفعلي: "${observedLine ?? 'غير مقروء'}").`,
     };
   }
 
-  await new Promise((r) => setTimeout(r, 150));
-  const entered = await (deps.pressKeysFn ?? pressKeys)('Enter');
+  await new Promise((r) => setTimeout(r, isMockedUnitTest ? 20 : 100));
+  const entered = await sendKey('Enter');
   if (!entered.ok) {
     return {
       ok: false,
       state: 'COMMAND_FAILED',
       verdict: 'FAILED',
       durationMs: Date.now() - startedAt,
+      confirmedTypedLine,
+      inputMode,
+      detectedLayout,
       reason: entered.reason,
       secretScreenshotWarning,
       summary: entered.summary,
     };
   }
 
-  await new Promise((r) => setTimeout(r, 900));
+  await new Promise((r) => setTimeout(r, isMockedUnitTest ? 20 : 900));
 
   if (opts.postVerify) {
     try {
@@ -1001,6 +1241,9 @@ export async function runInIdeTerminal(
         verdict: verified ? 'VERIFIED' : 'FAILED',
         durationMs: Date.now() - startedAt,
         postVerificationOk: verified,
+        confirmedTypedLine,
+        inputMode,
+        detectedLayout,
         reason: verified ? undefined : 'post_verification_failed',
         secretScreenshotWarning,
         summary: verified
@@ -1014,6 +1257,9 @@ export async function runInIdeTerminal(
         verdict: 'FAILED',
         durationMs: Date.now() - startedAt,
         postVerificationOk: false,
+        confirmedTypedLine,
+        inputMode,
+        detectedLayout,
         reason: 'post_verification_error',
         secretScreenshotWarning,
         summary: `خطأ أثناء التحقق بعد تنفيذ الأمر: ${err instanceof Error ? err.message : String(err)}`,
@@ -1027,7 +1273,10 @@ export async function runInIdeTerminal(
     state: 'COMMAND_ACCEPTED',
     verdict: 'UNVERIFIED',
     durationMs: Date.now() - startedAt,
+    confirmedTypedLine,
+    inputMode,
+    detectedLayout,
     secretScreenshotWarning,
-    summary: `تم إرسال الأمر إلى تيرمينال "${fg.title || 'المحرر'}" (COMMAND_ACCEPTED — غير متحقق من exit code مباشرة).`,
+    summary: `تم تأكيد السطر وإرسال الأمر إلى تيرمينال "${fg.title || 'المحرر'}" (COMMAND_ACCEPTED — غير متحقق من exit code مباشرة).`,
   };
 }

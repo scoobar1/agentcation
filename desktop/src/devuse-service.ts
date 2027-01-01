@@ -1,17 +1,29 @@
 import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, screen, session, type IpcMainInvokeEvent } from 'electron'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { mouse, Point, straightTo } from '@computer-use/nut-js'
+import { mouse, Point } from '@computer-use/nut-js'
 import {
   createDevuseEngine,
+  getForegroundAppName,
+  getForegroundWindowInfo,
+  getUiaElementLabelAtNorm,
+  hideSystemCursors,
+  isPrivacyDenied,
   killTrackedChildPids,
+  restoreSystemCursors,
+  restoreSystemCursorsSync,
+  setInputGate,
   stopPsWorker,
   type DevuseEngine,
   type EngineEvent,
   type TaskLifecycleState,
 } from '@devuse/engine'
+import { clickCaptionFromUia, friendlyAppName } from './app-name'
+import { pointDistance, UserInputArbiter, type ArbiterSnapshot } from './user-input-arbiter'
 import { resolveServerUrl } from './config'
 import { launchChromeWithProfile, listChromeProfiles } from './devuse-chrome'
+import { DevuseCursorOverlay } from './devuse-cursor'
 import { GatewayBrainAdapter } from './devuse-gateway'
 import { DevuseIsland } from './devuse-island'
 import { showDevuseModal } from './devuse-modal'
@@ -50,6 +62,12 @@ export class DevuseHostService {
   private readonly settingsStore: NativeDevuseSettingsStore
   private readonly secretStore: SafeStorageSecretStore
   private readonly island: DevuseIsland
+  private readonly cursorOverlay: DevuseCursorOverlay
+  private readonly arbiter: UserInputArbiter
+  private readonly gatewayModel: GatewayBrainAdapter
+  private readonly cursorFlagPath: string
+  private controlSessionActive = false
+  private cursorHidden = false
   private readonly engine: DevuseEngine
   private readonly rateLimiter = new DevuseRateLimiter(12, 60_000)
   private readonly relayClient: DevuseRelayClient
@@ -80,9 +98,25 @@ export class DevuseHostService {
         this.engine.answer(action.id, action.value)
       }
     })
+    this.cursorOverlay = new DevuseCursorOverlay()
+    this.arbiter = new UserInputArbiter({ getCursor: () => screen.getCursorScreenPoint() })
+    this.arbiter.onChange((snap) => this.onControlOwnerChanged(snap))
+    // Every typing / key / click tool waits here while the real user is moving the mouse.
+    setInputGate(() => this.arbiter.waitUntilUserIdle())
+    this.cursorFlagPath = path.join(this.dataDir, 'cursor-hidden.flag')
+    if (fs.existsSync(this.cursorFlagPath)) {
+      // A previous run ended (or crashed) while the real cursor was hidden: always give it back.
+      void restoreSystemCursors().then(() => {
+        try {
+          fs.rmSync(this.cursorFlagPath, { force: true })
+        } catch {
+          // ignore
+        }
+      })
+    }
 
     const serverUrl = resolveServerUrl(app.isPackaged)
-    const gatewayModel = new GatewayBrainAdapter(serverUrl, async (url, init) => {
+    this.gatewayModel = new GatewayBrainAdapter(serverUrl, async (url, init) => {
       const res = await session.defaultSession.fetch(url, {
         method: init.method,
         headers: init.headers,
@@ -96,6 +130,7 @@ export class DevuseHostService {
         json: () => res.json(),
       }
     })
+    const gatewayModel = this.gatewayModel
 
     this.engine = createDevuseEngine({
       paths: {
@@ -131,11 +166,8 @@ export class DevuseHostService {
       },
       clickAt: async (xNorm, yNorm, clickType = 'single') => {
         try {
-          const display = screen.getPrimaryDisplay()
-          const scale = display.scaleFactor || 1
-          const px = Math.round((display.bounds.x + xNorm * display.bounds.width) * scale)
-          const py = Math.round((display.bounds.y + yNorm * display.bounds.height) * scale)
-          await mouse.move(straightTo(new Point(px, py)))
+          const prep = await this.moveAgentPointer(xNorm, yNorm, clickType)
+          if (!prep.ok) return { ok: false, reason: prep.reason }
           if (clickType === 'right') {
             await mouse.rightClick()
           } else if (clickType === 'long') {
@@ -165,15 +197,26 @@ export class DevuseHostService {
         try {
           const display = screen.getPrimaryDisplay()
           const scale = display.scaleFactor || 1
-          const x1 = Math.round((display.bounds.x + fromXNorm * display.bounds.width) * scale)
-          const y1 = Math.round((display.bounds.y + fromYNorm * display.bounds.height) * scale)
           const x2 = Math.round((display.bounds.x + toXNorm * display.bounds.width) * scale)
           const y2 = Math.round((display.bounds.y + toYNorm * display.bounds.height) * scale)
           const { Button } = await import('@computer-use/nut-js')
-          await mouse.move(straightTo(new Point(x1, y1)))
+          const prep = await this.moveAgentPointer(fromXNorm, fromYNorm, 'single', 'Drag from here')
+          if (!prep.ok) return { ok: false, reason: prep.reason }
           await mouse.pressButton(Button.LEFT)
           await new Promise((r) => setTimeout(r, 120))
-          await mouse.move(straightTo(new Point(x2, y2)))
+          this.cursorOverlay.showState({ state: 'moving', caption: 'Dragging…' })
+          this.arbiter.beginAgentMove()
+          let dragOk = false
+          try {
+            dragOk = await this.glideRealMouse({ x: x2, y: y2 })
+          } finally {
+            this.arbiter.endAgentMove(this.physicalToDip({ x: x2, y: y2 }))
+            this.arbiter.poll()
+          }
+          if (!dragOk) {
+            await mouse.releaseButton(Button.LEFT)
+            return { ok: false, reason: 'user_interrupted' }
+          }
           await new Promise((r) => setTimeout(r, 120))
           await mouse.releaseButton(Button.LEFT)
           return { ok: true }
@@ -183,6 +226,7 @@ export class DevuseHostService {
       },
       scrollAt: async (direction, amount = 5) => {
         try {
+          await this.arbiter.waitUntilUserIdle()
           const steps = Math.max(1, Math.min(20, Math.round(amount))) * 2
           if (direction === 'up') {
             await mouse.scrollUp(steps)
@@ -216,6 +260,7 @@ export class DevuseHostService {
           }))
         },
         capturePrimaryScreenDataUrl: async () => {
+          if (!(await this.isCaptureAllowedByPrivacyDenylist())) return undefined
           const sources = await desktopCapturer.getSources({
             types: ['screen'],
             thumbnailSize: { width: 1600, height: 900 },
@@ -226,6 +271,7 @@ export class DevuseHostService {
           return `data:image/jpeg;base64,${jpeg.toString('base64')}`
         },
         captureCroppedRegionDataUrl: async (xNorm, yNorm, boxNormSize = 0.28) => {
+          if (!(await this.isCaptureAllowedByPrivacyDenylist())) return undefined
           const sources = await desktopCapturer.getSources({
             types: ['screen'],
             thumbnailSize: { width: 1600, height: 900 },
@@ -404,6 +450,12 @@ export class DevuseHostService {
     }
 
     this.island.handleEngineEvent(ev)
+    this.cursorOverlay.handleEngineEvent(ev)
+    if (ev.type === 'arming' || ev.type === 'plan' || ev.type === 'step_started' || ev.type === 'step_done') {
+      void this.refreshAppName()
+    }
+    if (ev.type === 'step_started') void this.beginControl()
+    if (ev.type === 'result') void this.endControl()
     const win = this.getMainWindow()
     // Keep internal `lifecycle` events out of the renderer IPC stream so older
     // web builds without a `default:` branch in applyEngineEvent never wipe runState.
@@ -580,8 +632,200 @@ export class DevuseHostService {
     })
   }
 
+  private onControlOwnerChanged(snap: ArbiterSnapshot): void {
+    if (!this.controlSessionActive) return
+    this.lastActivityAt = Date.now() // waiting for the user is not an inactive task
+    if (snap.owner === 'user') {
+      this.cursorOverlay.pause(`إنت المتحكم · هكمل بعد ${Math.max(1, snap.resumeInSec)}ث`)
+      void this.showRealCursor()
+    } else {
+      void this.hideRealCursor()
+      this.cursorOverlay.resume('Continuing…')
+    }
+  }
+
+  private async beginControl(): Promise<void> {
+    if (this.controlSessionActive) return
+    this.controlSessionActive = true
+    this.arbiter.start()
+    this.cursorOverlay.followCursor(true)
+    await this.hideRealCursor()
+  }
+
+  private async endControl(): Promise<void> {
+    if (!this.controlSessionActive && !this.cursorHidden) return
+    this.controlSessionActive = false
+    this.arbiter.stop()
+    this.cursorOverlay.followCursor(false)
+    await this.showRealCursor()
+  }
+
+  private async hideRealCursor(): Promise<void> {
+    if (this.cursorHidden) return
+    this.cursorHidden = true
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true })
+      fs.writeFileSync(this.cursorFlagPath, String(Date.now()))
+    } catch {
+      // flag is only a crash-recovery hint
+    }
+    if (!(await hideSystemCursors())) logger.warn('[devuse] could not hide the real mouse cursor')
+  }
+
+  private async showRealCursor(): Promise<void> {
+    if (!this.cursorHidden) return
+    this.cursorHidden = false
+    await restoreSystemCursors()
+    try {
+      fs.rmSync(this.cursorFlagPath, { force: true })
+    } catch {
+      // ignore
+    }
+  }
+
+  /** Rescue (tray): always give the real mouse cursor back, no matter what state we think we are in. */
+  async forceRestoreRealCursor(): Promise<void> {
+    this.controlSessionActive = false
+    this.arbiter.stop()
+    this.cursorOverlay.followCursor(false)
+    this.cursorHidden = true
+    await this.showRealCursor()
+  }
+
+  /** Blocking restore for quit/exit paths. */
+  restoreRealCursorSync(): void {
+    if (!this.cursorHidden && !fs.existsSync(this.cursorFlagPath)) return
+    this.cursorHidden = false
+    restoreSystemCursorsSync()
+    try {
+      fs.rmSync(this.cursorFlagPath, { force: true })
+    } catch {
+      // ignore
+    }
+  }
+
+  private physicalToDip(p: { x: number; y: number }): { x: number; y: number } {
+    try {
+      return screen.screenToDipPoint({ x: p.x, y: p.y })
+    } catch {
+      const scale = screen.getPrimaryDisplay().scaleFactor || 1
+      return { x: p.x / scale, y: p.y / scale }
+    }
+  }
+
+  /** Enforce privacy denylist BEFORE every screen capture (passwords, banking, incognito, .env, checkout). */
+  private async isCaptureAllowedByPrivacyDenylist(): Promise<boolean> {
+    try {
+      const [fg, appInfo] = await Promise.all([
+        getForegroundWindowInfo().catch(() => null),
+        getForegroundAppName().catch(() => null),
+      ])
+      const title = fg?.title ?? ''
+      const proc = appInfo?.processName ?? ''
+      const matched = isPrivacyDenied(title, proc)
+      if (matched) {
+        logger.warn(`[devuse-privacy] blocked screen capture before taking screenshot (matched="${matched}")`)
+        return false
+      }
+      return true
+    } catch {
+      return true
+    }
+  }
+
+  private async refreshAppName(): Promise<void> {
+    try {
+      const info = await getForegroundAppName()
+      const name = info ? friendlyAppName(info.description, info.processName) : null
+      if (name) this.island.setAppName(name)
+    } catch {
+      // the island simply keeps its previous name
+    }
+  }
+
+  /**
+   * Smoothly glide the REAL mouse to a physical-pixel target (eased curve, like a hand).
+   * Returns false if the user grabbed the mouse mid-move.
+   */
+  private async glideRealMouse(target: { x: number; y: number }): Promise<boolean> {
+    const start = await mouse.getPosition()
+    const dx = target.x - start.x
+    const dy = target.y - start.y
+    const dist = Math.hypot(dx, dy)
+    if (dist < 3) return true
+    const duration = Math.min(800, Math.max(240, 200 + dist * 0.32))
+    const steps = Math.max(8, Math.round(duration / 12))
+    const nx = -dy / dist
+    const ny = dx / dist
+    const bend = Math.min(60, dist * 0.06) * (dx >= 0 ? 1 : -1)
+    const cx = (start.x + target.x) / 2 + nx * bend * 2
+    const cy = (start.y + target.y) / 2 + ny * bend * 2
+    let last = { x: start.x, y: start.y }
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+      const x = (1 - e) * (1 - e) * start.x + 2 * (1 - e) * e * cx + e * e * target.x
+      const y = (1 - e) * (1 - e) * start.y + 2 * (1 - e) * e * cy + e * e * target.y
+      if (i > 1) {
+        const cur = screen.getCursorScreenPoint()
+        if (pointDistance(cur, this.physicalToDip(last)) > 10) return false // the user grabbed it
+      }
+      last = { x: Math.round(x), y: Math.round(y) }
+      await mouse.setPosition(new Point(last.x, last.y))
+      await new Promise((r) => setTimeout(r, 12))
+    }
+    await mouse.setPosition(new Point(target.x, target.y))
+    return true
+  }
+
+  /** Glide the agent pointer onto a target, read what is there, then arm the click. */
+  private async moveAgentPointer(
+    xNorm: number,
+    yNorm: number,
+    clickType: 'single' | 'double' | 'triple' | 'right' | 'long',
+    captionOverride?: string,
+  ): Promise<{ ok: true } | { ok: false; reason: string }> {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await this.beginControl()
+      await this.arbiter.waitUntilUserIdle()
+      const display = screen.getPrimaryDisplay()
+      const scale = display.scaleFactor || 1
+      const target = {
+        x: Math.round((display.bounds.x + xNorm * display.bounds.width) * scale),
+        y: Math.round((display.bounds.y + yNorm * display.bounds.height) * scale),
+      }
+      this.cursorOverlay.showState({ state: 'moving', caption: captionOverride ?? 'Moving…' })
+      const labelPromise = getUiaElementLabelAtNorm(xNorm, yNorm).catch(() => null)
+      this.arbiter.beginAgentMove()
+      let reached = false
+      try {
+        reached = await this.glideRealMouse(target)
+      } finally {
+        this.arbiter.endAgentMove(this.physicalToDip(target))
+        this.arbiter.poll()
+      }
+      if (!reached || this.arbiter.getOwner() === 'user') continue
+      const caption = captionOverride ?? clickCaptionFromUia(await labelPromise, clickType)
+      this.cursorOverlay.showState({ state: 'moving', caption })
+      await new Promise((r) => setTimeout(r, 140)) // brief hover: the user can read what it is about to click
+      if (pointDistance(screen.getCursorScreenPoint(), this.physicalToDip(target)) > 6) {
+        this.arbiter.poll()
+        continue
+      }
+      this.cursorOverlay.showState({ state: 'click', caption })
+      return { ok: true }
+    }
+    return { ok: false, reason: 'user_interrupted' }
+  }
+
+  runCursorDemo(): void {
+    this.cursorOverlay.runDemo()
+  }
+
   emergencyStop(commandId?: string): void {
     this.clearWatchdog()
+    this.cursorOverlay.hide()
+    void this.endControl()
     const targetId = commandId ?? this.activeCommandId ?? undefined
     this.engine.stop(targetId)
     if (targetId) {
@@ -597,9 +841,12 @@ export class DevuseHostService {
 
   dispose(): void {
     this.relayClient.dispose()
+    void this.gatewayModel.dispose()
     this.emergencyStop()
+    this.restoreRealCursorSync()
     killTrackedChildPids()
     stopPsWorker()
+    this.cursorOverlay.destroy()
     this.island.destroy()
   }
 }

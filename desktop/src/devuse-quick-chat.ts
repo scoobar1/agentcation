@@ -51,8 +51,8 @@ export class DevuseQuickChat {
     if (this.win && !this.win.isDestroyed()) return this.win
 
     const primary = screen.getPrimaryDisplay().workArea
-    const width = 640
-    const height = 248
+    const width = 680
+    const height = 224
     const x = Math.round(primary.x + (primary.width - width) / 2)
     const y = Math.round(primary.y + Math.max(60, Math.round(primary.height * 0.2)))
 
