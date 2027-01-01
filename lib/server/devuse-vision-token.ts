@@ -132,11 +132,12 @@ function toIsoUtcSeconds(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-function sameModelList(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false
-  const sa = [...a].sort()
-  const sb = [...b].sort()
-  return sa.every((v, i) => v === sb[i])
+function sameModelList(existingModels: string[], requestedModels: string[]): boolean {
+  if (existingModels.length !== requestedModels.length) return false
+  // OpenRouter may normalize pinned IDs to dated canonical slugs (e.g. openai/gpt-6.1-terra-20261026)
+  return requestedModels.every((req) =>
+    existingModels.some((ex) => ex === req || ex.startsWith(`${req}-`)),
+  )
 }
 
 async function orFetch(

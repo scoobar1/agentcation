@@ -29,6 +29,7 @@ import { LearnedGuidesService } from './learnedGuides';
 import { LocationMemoryService } from './locationMemory';
 import { validateGatewayPlan } from './planValidator';
 import { ProceduralMemoryService } from './proceduralMemory';
+import { SkillStoreService, suggestSkillName, type SkillMatchResult } from './skillStore';
 import { openProjectInEditor } from './projectIndex';
 import { stopPsWorker } from './psWorker';
 import { startMenuSearch } from './startMenuSearch';
@@ -733,6 +734,9 @@ export function createDevuseEngine(
           const proceduralMemory = new ProceduralMemoryService(
             userDir ? `${userDir}/procedural-recipes.json` : undefined,
           );
+          const skillStore = new SkillStoreService(
+            userDir ? `${userDir}/skills.json` : undefined,
+          );
 
           const opts: PipelineRunOptions = {
             index,
@@ -855,18 +859,35 @@ export function createDevuseEngine(
                 ? fgBeforePlan.title.trim().slice(0, 120)
                 : undefined;
 
-              // Procedural Memory fast replay (0 Brain planning calls for proven winning recipes)
+              // Routing Priority 1: Saved Skill local replay (0 model calls!)
               let usedProceduralRecipe = false;
+              let activeSkillMatch: SkillMatchResult | null = null;
               let planPayload: unknown = null;
-              const cachedRecipe = proceduralMemory.findRecipe(input.text);
-              if (cachedRecipe) {
-                const checkCached = validateGatewayPlan(
-                  { tasks: cachedRecipe.tasks },
+
+              const matchedSkill = skillStore.matchSkill(input.text);
+              if (matchedSkill) {
+                const checkSkill = validateGatewayPlan(
+                  { tasks: matchedSkill.resolvedTasks },
                   allowedProjectDirs,
                 );
-                if (checkCached.ok && checkCached.tasks.length > 0) {
-                  usedProceduralRecipe = true;
-                  planPayload = { tasks: checkCached.tasks };
+                if (checkSkill.ok && checkSkill.tasks.length > 0) {
+                  activeSkillMatch = matchedSkill;
+                  planPayload = { tasks: checkSkill.tasks };
+                }
+              }
+
+              // Procedural Memory fast replay fallback (0 Brain planning calls)
+              if (!planPayload) {
+                const cachedRecipe = proceduralMemory.findRecipe(input.text);
+                if (cachedRecipe) {
+                  const checkCached = validateGatewayPlan(
+                    { tasks: cachedRecipe.tasks },
+                    allowedProjectDirs,
+                  );
+                  if (checkCached.ok && checkCached.tasks.length > 0) {
+                    usedProceduralRecipe = true;
+                    planPayload = { tasks: checkCached.tasks };
+                  }
                 }
               }
 
@@ -2338,7 +2359,9 @@ export function createDevuseEngine(
                   if (recImg) {
                     const rec = await adapters.model.recover({
                       taskType: 'recover',
-                      goal: input.text,
+                      goal: activeSkillMatch
+                        ? `Repair ONLY this single failed skill step: ${activeSkillMatch.skill.steps[failedIdx]?.expectedResult || failedTask?.label || input.text}`
+                        : input.text,
                       failedStep: failedTask ? `${failedTask.tool}: ${failedTask.label}` : 'unknown',
                       failureReason: failedRes?.detail || failedRes?.reason || 'step failed',
                       imageDataUrl: recImg,
@@ -2381,10 +2404,42 @@ export function createDevuseEngine(
                           commandId: input.id,
                         });
                         if (recResults.length > 0 && recResults.every((r) => r.ok)) {
-                          allOk = true;
-                          allVerified = recResults.every(
-                            (r) => r.truthStatus === 'VERIFIED' || r.outcome?.ready === true,
-                          );
+                          let tailOk = true;
+                          let tailVerified = true;
+                          // If repairing a single broken step in a saved skill, update ONLY that step
+                          // and continue executing the remaining skill steps locally (0 extra model calls!).
+                          if (activeSkillMatch && failedIdx >= 0) {
+                            const repairedStepTask = recValidated.tasks[0];
+                            if (repairedStepTask) {
+                              skillStore.updateStepAfterRepair(
+                                activeSkillMatch.skill.id,
+                                failedIdx,
+                                repairedStepTask,
+                              );
+                            }
+                            const remainingGwTasks = gwTasks.slice(failedIdx + 1).map((t, idx) => ({
+                              ...t,
+                              dependsOn: idx > 0 ? [gwTasks[failedIdx + idx]!.id] : [],
+                            }));
+                            if (remainingGwTasks.length > 0) {
+                              const tailResults = await executeTaskPlan(remainingGwTasks, runGatewayTask, {
+                                signal: controller.signal,
+                                onEvent: (ev: StepEvent) => queue.push(mapStepEvent(input.id, ev)),
+                                correlationId,
+                                commandId: input.id,
+                              });
+                              tailOk = tailResults.every((r) => r.ok);
+                              tailVerified = tailResults.every(
+                                (r) => r.truthStatus === 'VERIFIED' || r.outcome?.ready === true,
+                              );
+                            }
+                          }
+                          allOk = tailOk;
+                          allVerified =
+                            tailVerified &&
+                            recResults.every(
+                              (r) => r.truthStatus === 'VERIFIED' || r.outcome?.ready === true,
+                            );
                           winningTasks = recValidated.tasks;
                           winningSource = 'recovered';
                           recoveryStepsUsed = recValidated.tasks;
@@ -2685,15 +2740,36 @@ export function createDevuseEngine(
                 }
               }
 
-              // Phase 5: Persist ONLY verified winning tasks (initial, recovered, react, or taught)
+              // Part B & Phase 5: Persist ONLY verified winning tasks
               if (allOk && allVerified) {
-                proceduralMemory.recordSuccess(input.text, winningTasks, {
-                  source: winningSource,
-                  verified: true,
-                  recoverySteps: recoveryStepsUsed.length > 0 ? recoveryStepsUsed : undefined,
-                  lastDurationMs: Date.now() - taskStartedAt,
-                  correlationId,
-                });
+                if (activeSkillMatch) {
+                  skillStore.recordReplaySuccess(activeSkillMatch.skill.id);
+                } else {
+                  proceduralMemory.recordSuccess(input.text, winningTasks, {
+                    source: winningSource,
+                    verified: true,
+                    recoverySteps: recoveryStepsUsed.length > 0 ? recoveryStepsUsed : undefined,
+                    lastDurationMs: Date.now() - taskStartedAt,
+                    correlationId,
+                  });
+                  if (!usedProceduralRecipe && adapters.promptSaveSkill) {
+                    try {
+                      const suggested = suggestSkillName(input.text, winningTasks);
+                      const approval = await adapters.promptSaveSkill(suggested, input.text);
+                      if (approval?.approved) {
+                        skillStore.saveApprovedSkill({
+                          name: approval.name?.trim() || suggested,
+                          commandText: input.text,
+                          tasks: winningTasks,
+                          allStepsVerified: true,
+                          userApproved: true,
+                        });
+                      }
+                    } catch {
+                      // best-effort skill save prompt
+                    }
+                  }
+                }
               } else if (!allOk && usedProceduralRecipe) {
                 proceduralMemory.invalidate(input.text);
               }

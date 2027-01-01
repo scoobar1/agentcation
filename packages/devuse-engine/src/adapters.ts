@@ -204,6 +204,14 @@ export interface EngineAdapters {
   disableDirectProvider?: boolean;
   disableDescribeScreen?: boolean;
   requestVisionConsent?: () => Promise<boolean>;
+  /**
+   * Called after a new multi-step/Brain task finishes with EVERY step verified.
+   * Must return `{ approved: true, name }` for the skill to be saved to skills.json.
+   */
+  promptSaveSkill?: (
+    suggestedName: string,
+    commandText: string,
+  ) => Promise<{ approved: boolean; name?: string }>;
   resolveChromeProfile?: () => Promise<string | undefined>;
   openChrome?: () => Promise<{ ok: boolean; profileName?: string; reason?: string }>;
   clickAt?: (

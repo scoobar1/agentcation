@@ -164,6 +164,21 @@ export class DevuseHostService {
         }
         return false
       },
+      promptSaveSkill: async (suggestedName) => {
+        const res = await showDevuseModal<{ approved: boolean }>(
+          {
+            mode: 'consent',
+            title: 'حفظ مهارة جديدة — Devuse Skills',
+            message: `هل تريد حفظ هذه المهمة كمهارة باسم "${suggestedName}"؟`,
+            detail:
+              'سيتم تشغيلها لاحقاً محلياً بدون أي استدعاء للموديل (0 تكلفة)، وبدون حفظ أي إحداثيات ثابتة أو كلمات سر أو نصوص شخصية. ستبدأ بحالة trial حتى 3 نجاحات.',
+            confirmLabel: `حفظ "${suggestedName}"`,
+            cancelLabel: 'لا، شكراً',
+          },
+          { width: 520, height: 300 },
+        )
+        return { approved: res?.approved === true, name: suggestedName }
+      },
       clickAt: async (xNorm, yNorm, clickType = 'single') => {
         try {
           const prep = await this.moveAgentPointer(xNorm, yNorm, clickType)

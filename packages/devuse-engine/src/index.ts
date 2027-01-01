@@ -31,6 +31,7 @@ export * from './psWorker';
 export * from './redact';
 export * from './searchCascade';
 export * from './shortcutDataset';
+export * from './skillStore';
 export * from './startMenuSearch';
 export * from './stepVerifier';
 export * from './structuredLogger';
