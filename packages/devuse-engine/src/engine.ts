@@ -1077,7 +1077,8 @@ export function createDevuseEngine(
                         ? [validated.tasks[idx - 1].id]
                         : [],
                   successCheck: { kind: 'none' },
-                  maxAttempts: t.onFail === 'stop' ? 1 : retryPolicy.maxAttempts,
+                  // During skill replay, do at most 1 quick attempt so broken steps escalate to Terra fast
+                  maxAttempts: activeSkillMatch ? 1 : t.onFail === 'stop' ? 1 : retryPolicy.maxAttempts,
                   onFail: t.onFail === 'continue' ? 'skip' : 'retry_alt',
                 };
               });
@@ -1245,7 +1246,11 @@ export function createDevuseEngine(
                     let nonLoadingMisses = 0;
                     let didAutoScroll = false;
                     const stepStart = Date.now();
-                    for (let attempt = 1; attempt <= 10; attempt += 1) {
+                    // During skill replay: one quick local retry (max 2 attempts, short sleeps), then escalate fast to Terra
+                    const isFastReplayMode = Boolean(activeSkillMatch);
+                    const maxLocateAttempts = isFastReplayMode ? 2 : 10;
+                    const maxNonLoadingMisses = isFastReplayMode ? 2 : 4;
+                    for (let attempt = 1; attempt <= maxLocateAttempts; attempt += 1) {
                       if (controller.signal.aborted) {
                         return {
                           ok: false,
@@ -1255,13 +1260,20 @@ export function createDevuseEngine(
                           detail: 'تم الإيقاف.',
                         };
                       }
-                      await new Promise((r) => setTimeout(r, attempt === 1 ? 2600 : 2200));
+                      const waitMs = isFastReplayMode
+                        ? attempt === 1
+                          ? 250
+                          : 350
+                        : attempt === 1
+                          ? 2600
+                          : 2200;
+                      await new Promise((r) => setTimeout(r, waitMs));
                       const img = await adapters.capture.capturePrimaryScreenDataUrl();
                       if (!img) {
                         lastReason = 'capture_failed';
                         lastErr = 'خطأ من Devuse: تعذر التقاط الشاشة.';
                         nonLoadingMisses += 1;
-                        if (nonLoadingMisses >= 4) break;
+                        if (nonLoadingMisses >= maxNonLoadingMisses) break;
                         continue;
                       }
                       const loc = await adapters.model.locate({
@@ -1275,7 +1287,7 @@ export function createDevuseEngine(
                         lastReason = 'not_found';
                         lastErr = formatGatewayError(loc.error);
                         nonLoadingMisses += 1;
-                        if (nonLoadingMisses >= 4) break;
+                        if (nonLoadingMisses >= maxNonLoadingMisses) break;
                         continue;
                       }
                       if (!loc.target.found) {
@@ -1316,11 +1328,11 @@ export function createDevuseEngine(
                         nonLoadingMisses += 1;
                         lastReason = 'not_found';
                         lastErr = `خطأ من Devuse: لم أجد "${targetText}" على الشاشة (${loc.target.reason}).`;
-                        if (nonLoadingMisses === 2 && !didAutoScroll && adapters.scrollAt) {
+                        if (!isFastReplayMode && nonLoadingMisses === 2 && !didAutoScroll && adapters.scrollAt) {
                           didAutoScroll = true;
                           await adapters.scrollAt('down', 5);
                         }
-                        if (nonLoadingMisses >= 4) break;
+                        if (nonLoadingMisses >= maxNonLoadingMisses) break;
                         continue;
                       }
                       // Zoomed Crop Verification: refine coordinates with a 2x zoomed crop around the candidate
