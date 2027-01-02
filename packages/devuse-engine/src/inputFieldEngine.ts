@@ -12,7 +12,7 @@
 import type { EngineAdapters } from './adapters';
 import { runInPsWorker } from './psWorker';
 import { hasVisualScreenDiff } from './stepVerifier';
-import { pressKeys, typeText, type TypingResult } from './typingTools';
+import { pressKeys, readWindowsClipboard, typeText, writeWindowsClipboard, type TypingResult } from './typingTools';
 import { locateElementViaUia, scoreUiaCandidate } from './uiaLocator';
 
 export interface UiaInputFieldInfo {
@@ -214,11 +214,29 @@ export async function findInputFieldViaUia(fieldHint?: string): Promise<UiaInput
           bestMatch = item;
         }
       }
-      if (!bestMatch || bestScore < 40) {
-        // Hint didn't match any UIA input name -> let Vision locate handle it accurately
-        return { found: false };
+      if (bestMatch && bestScore >= 40) {
+        picked = bestMatch;
+      } else if (parsed.items.length === 1) {
+        // Sole editable control in the foreground window (e.g. ChatGPT/Claude desktop composer with empty/localized UIA Name)
+        picked = parsed.items[0]!;
+      } else {
+        // Prefer a prominent bottom-half composer box (width >= 200px, y in lower 60% of screen)
+        const composerCandidates = parsed.items
+          .filter(
+            (it) =>
+              typeof it.w === 'number' &&
+              it.w >= 200 &&
+              typeof it.cy === 'number' &&
+              (it.cy - oy) / h >= 0.4,
+          )
+          .sort((a, b) => (b.w ?? 0) - (a.w ?? 0));
+        if (composerCandidates.length > 0) {
+          picked = composerCandidates[0]!;
+        } else {
+          // Hint didn't match any UIA input name -> let Vision locate handle it accurately
+          return { found: false };
+        }
       }
-      picked = bestMatch;
     }
 
     if (typeof picked.cx !== 'number' || typeof picked.cy !== 'number') return { found: false };
@@ -241,46 +259,21 @@ export async function findInputFieldViaUia(fieldHint?: string): Promise<UiaInput
  */
 export async function readFocusedInputViaSelectCopy(): Promise<string | null> {
   const sentinel = `__DEVUSE_CLIP_CHECK_${Date.now()}__`;
-  let prevClip = '';
+  const prevClip = await readWindowsClipboard().catch(() => '');
   try {
-    const prevRaw = await runInPsWorker(
-      'Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue; $t=[System.Windows.Forms.Clipboard]::GetText(); if($null -eq $t){$t=""}; @{t=$t}|ConvertTo-Json -Compress',
-      3000,
-    );
-    try {
-      prevClip = (JSON.parse(prevRaw) as { t?: string }).t ?? '';
-    } catch {
-      prevClip = '';
-    }
-    const b64Sent = Buffer.from(sentinel, 'utf8').toString('base64');
-    await runInPsWorker(
-      `Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue; [System.Windows.Forms.Clipboard]::SetText([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64Sent}')))`,
-      3000,
-    );
+    await writeWindowsClipboard(sentinel);
     await pressKeys('Ctrl+A');
-    await defaultSleep(60);
+    await defaultSleep(45);
     await pressKeys('Ctrl+C');
-    await defaultSleep(90);
+    await defaultSleep(75);
     await pressKeys('Right');
-    const afterRaw = await runInPsWorker(
-      'Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue; $t=[System.Windows.Forms.Clipboard]::GetText(); if($null -eq $t){$t=""}; @{t=$t}|ConvertTo-Json -Compress',
-      3000,
-    );
-    const copied = (JSON.parse(afterRaw) as { t?: string }).t ?? '';
+    const copied = await readWindowsClipboard().catch(() => '');
     if (!copied || copied === sentinel) return null;
     return copied;
   } catch {
     return null;
   } finally {
-    try {
-      const b64Prev = Buffer.from(prevClip, 'utf8').toString('base64');
-      await runInPsWorker(
-        `Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue; $s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64Prev}')); if($s.Length -eq 0){[System.Windows.Forms.Clipboard]::Clear()}else{[System.Windows.Forms.Clipboard]::SetText($s)}`,
-        3000,
-      );
-    } catch {
-      // best-effort clipboard restore
-    }
+    await writeWindowsClipboard(prevClip).catch(() => undefined);
   }
 }
 
@@ -382,8 +375,8 @@ export async function typeIntoFieldVerified(
   let fieldFocusedVia: VerifiedTypingResult['fieldFocusedVia'] = 'fallback';
 
   const focusInputField = async (forceVision: boolean): Promise<boolean> => {
-    // Step 1: Check if an editable input is already focused (only when no specific fieldHint was requested)
-    if (!forceVision && !opts.fieldHint && deps.inspectFocusedInput) {
+    // Step 1: Check if an editable input is already focused (fast path: 0ms, 0 vision calls)
+    if (!forceVision && deps.inspectFocusedInput) {
       const focused = await deps.inspectFocusedInput().catch(() => ({ found: false as const }));
       if (focused.found && focused.alreadyFocused) {
         fieldFocusedVia = 'already_focused';
@@ -402,7 +395,7 @@ export async function typeIntoFieldVerified(
         const clicked = await deps.clickAt(uiaField.xNorm, uiaField.yNorm, 'single');
         if (clicked.ok) {
           fieldFocusedVia = 'uia_click';
-          await sleep(250);
+          await sleep(120);
           return true;
         }
       }
@@ -420,7 +413,7 @@ export async function typeIntoFieldVerified(
           const clicked = await deps.clickAt(loc.xNorm, loc.yNorm, 'single');
           if (clicked.ok) {
             fieldFocusedVia = 'vision_click';
-            await sleep(300);
+            await sleep(150);
             return true;
           }
         }
@@ -460,7 +453,11 @@ export async function typeIntoFieldVerified(
     const beforeVal = deps.readFocusedInputValue
       ? await deps.readFocusedInputValue().catch(() => null)
       : null;
-    const beforeImg = deps.captureScreen ? await deps.captureScreen().catch(() => undefined) : undefined;
+    // Only capture a pre-typing screenshot when UIA text readback is unavailable
+    const beforeImg =
+      beforeVal === null && deps.captureScreen
+        ? await deps.captureScreen().catch(() => undefined)
+        : undefined;
 
     const typed = await typeFn(cleanText);
     if (!typed.ok) {
@@ -475,13 +472,18 @@ export async function typeIntoFieldVerified(
       };
     }
 
-    await sleep(350);
+    await sleep(120);
 
-    // Post-typing verification #1: UIA exact text readback
-    const afterVal = deps.readFocusedInputValue
+    // Post-typing verification #1: UIA exact text readback (with 1 quick adaptive re-read if empty)
+    let afterVal = deps.readFocusedInputValue
       ? await deps.readFocusedInputValue().catch(() => null)
       : null;
-    const uiaMatched = doesReadbackContainTypedText(beforeVal, afterVal, cleanText);
+    let uiaMatched = doesReadbackContainTypedText(beforeVal, afterVal, cleanText);
+    if (!uiaMatched && afterVal !== null && deps.readFocusedInputValue) {
+      await sleep(180);
+      afterVal = await deps.readFocusedInputValue().catch(() => null);
+      uiaMatched = doesReadbackContainTypedText(beforeVal, afterVal, cleanText);
+    }
 
     // Post-typing verification #2: Literal Clipboard Select-Copy readback (for web/non-UIA inputs!)
     // Catches garbled keyboard layout or dropped characters even when UIA is unavailable.
@@ -498,11 +500,13 @@ export async function typeIntoFieldVerified(
       }
     }
 
-    // Post-typing verification #3: Visual screen diff (only when literal readback didn't detect a mismatch)
-    const afterImg = deps.captureScreen ? await deps.captureScreen().catch(() => undefined) : undefined;
-    const visualDiff = !clipboardMismatch && hasVisualScreenDiff(beforeImg, afterImg);
-
+    // Post-typing verification #3: Visual screen diff (ONLY when literal readback didn't already confirm!)
     const readbackVerified = uiaMatched || clipboardMatched;
+    const afterImg =
+      !readbackVerified && !clipboardMismatch && deps.captureScreen
+        ? await deps.captureScreen().catch(() => undefined)
+        : undefined;
+    const visualDiff = !readbackVerified && !clipboardMismatch && hasVisualScreenDiff(beforeImg, afterImg);
     const anyEvidence = readbackVerified || visualDiff;
     const verificationMethod: VerifiedTypingResult['verificationMethod'] = uiaMatched
       ? 'uia_text_match'

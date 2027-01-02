@@ -11,7 +11,12 @@ import {
   type DevuseEngineEvent,
 } from '@/lib/desktop-bridge'
 import { cn } from '@/lib/utils'
+import {
+  DevuseLiveVoiceController,
+  type LiveVoiceState,
+} from '@/lib/devuse-live-voice'
 import { DevuseComposer } from './devuse-composer'
+import { DevuseLiveVoiceOverlay } from './devuse-live-voice-overlay'
 import { DevuseMessageList } from './devuse-message-list'
 import { DevuseSidebar } from './devuse-sidebar'
 import {
@@ -113,6 +118,21 @@ export function DevuseWorkspace({
     deviceName: null,
   })
   const relaySeqRef = useRef<number>(0)
+  const liveVoiceRef = useRef<DevuseLiveVoiceController | null>(null)
+  const pendingVoiceCallRef = useRef<{ commandId: string; callId: string } | null>(null)
+  const [liveVoiceState, setLiveVoiceState] = useState<LiveVoiceState>({
+    phase: 'idle',
+    muted: false,
+    inputTranscript: '',
+    outputTranscript: '',
+    inputLevel: 0,
+    outputLevel: 0,
+    remainingSec: 900,
+    silenceDurationMs: 1000,
+    error: null,
+    sessionId: null,
+  })
+  const [activeVoiceStepLabel, setActiveVoiceStepLabel] = useState<string | null>(null)
 
   function handleIncomingEvent(ev: DevuseEngineEvent) {
     setThreads((prev) =>
@@ -125,10 +145,29 @@ export function DevuseWorkspace({
         ),
       })),
     )
+    if (ev.type === 'step_started' || ev.type === 'step_progress') {
+      setActiveVoiceStepLabel(ev.label)
+    }
     if (ev.type === 'result') {
       setRunningCommandId((curr) => (curr === ev.id ? null : curr))
+      setActiveVoiceStepLabel(null)
+      if (pendingVoiceCallRef.current?.commandId === ev.id) {
+        const callId = pendingVoiceCallRef.current.callId
+        pendingVoiceCallRef.current = null
+        liveVoiceRef.current?.sendTaskResult(callId, {
+          ok: ev.ok,
+          verdict: ev.ok ? 'VERIFIED' : 'FAILED',
+          summary: ev.summary,
+        })
+      }
     }
   }
+
+  useEffect(() => {
+    return () => {
+      void liveVoiceRef.current?.stop()
+    }
+  }, [])
 
   useEffect(() => {
     const devuse = getDesktop()?.devuse
@@ -252,6 +291,144 @@ export function DevuseWorkspace({
     setModeMenuOpen(false)
   }
 
+  function stopActiveCommand() {
+    const id = runningCommandId ?? undefined
+    if (isLocalDesktop && desktopDevuse) void desktopDevuse.stop(id)
+    else void sendRemoteAction({ action: 'stop', id }).catch(() => undefined)
+  }
+
+  async function dispatchPcTask(
+    instruction: string,
+    opts: { voiceCallId?: string; alreadyAppendedUser?: boolean; displayText?: string } = {},
+  ) {
+    const trimmed = instruction.trim()
+    if (!trimmed || !isComputerAvailable || runningCommandId) return
+    const stamp = formatTimeNow()
+    const commandId = `cmd-${Date.now()}`
+    if (opts.voiceCallId) {
+      pendingVoiceCallRef.current = { commandId, callId: opts.voiceCallId }
+    }
+    const userMsg = {
+      id: `u-${Date.now()}`,
+      role: 'user' as const,
+      content: opts.displayText ?? trimmed,
+      createdAt: stamp,
+    }
+    const assistantMsg = {
+      id: `a-${Date.now() + 1}`,
+      role: 'assistant' as const,
+      content: '',
+      createdAt: stamp,
+      runState: {
+        commandId,
+        steps: [],
+      },
+    }
+    setThreads((prev) =>
+      prev.map((t) => {
+        if (t.id !== activeThread.id) return t
+        const nextTitle =
+          t.messages.length === 0
+            ? (opts.displayText ?? trimmed).length > 32
+              ? `${(opts.displayText ?? trimmed).slice(0, 32)}…`
+              : (opts.displayText ?? trimmed)
+            : t.title
+        return {
+          ...t,
+          title: nextTitle,
+          updatedAt: stamp,
+          messages: opts.alreadyAppendedUser
+            ? [...t.messages, assistantMsg]
+            : [...t.messages, userMsg, assistantMsg],
+        }
+      }),
+    )
+    setDraft('')
+    setRunningCommandId(commandId)
+    try {
+      if (isLocalDesktop && desktopDevuse) {
+        await desktopDevuse.submit({
+          id: commandId,
+          sessionId: activeThread.id,
+          text: trimmed,
+        })
+      } else {
+        await sendRemoteAction({
+          action: 'submit',
+          id: commandId,
+          sessionId: activeThread.id,
+          text: trimmed,
+        })
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setRunningCommandId(null)
+      if (pendingVoiceCallRef.current?.commandId === commandId) {
+        const callId = pendingVoiceCallRef.current.callId
+        pendingVoiceCallRef.current = null
+        liveVoiceRef.current?.sendTaskResult(callId, { ok: false, verdict: 'FAILED', summary: msg })
+      }
+      setThreads((prev) =>
+        prev.map((t) => ({
+          ...t,
+          messages: t.messages.map((m) =>
+            m.runState?.commandId === commandId
+              ? {
+                  ...m,
+                  runState: {
+                    ...m.runState,
+                    result: { ok: false, summary: msg },
+                  },
+                }
+              : m,
+          ),
+        })),
+      )
+    }
+  }
+
+  function startLiveVoice() {
+    if (!liveVoiceRef.current) {
+      liveVoiceRef.current = new DevuseLiveVoiceController({
+        onStateChange: (next) => setLiveVoiceState(next),
+        onSendTask: (instruction, callId) => {
+          void dispatchPcTask(instruction, { voiceCallId: callId })
+        },
+        onStopTask: () => {
+          stopActiveCommand()
+        },
+        onTranscriptFinal: (role, text) => {
+          if (!text.trim()) return
+          const stamp = formatTimeNow()
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === activeThread.id
+                ? {
+                    ...t,
+                    updatedAt: stamp,
+                    messages: [
+                      ...t.messages,
+                      {
+                        id: `${role === 'user' ? 'vu' : 'va'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        role,
+                        content: text,
+                        createdAt: stamp,
+                      },
+                    ],
+                  }
+                : t,
+            ),
+          )
+        },
+      })
+    }
+    const savedSilence =
+      typeof window !== 'undefined'
+        ? Number(window.localStorage.getItem('devuse_voice_silence_ms') || '1000') || 1000
+        : 1000
+    void liveVoiceRef.current.start({ silenceDurationMs: savedSilence })
+  }
+
   async function submitUserText(text: string) {
     const trimmed = text.trim()
     if (!trimmed) return
@@ -295,72 +472,77 @@ export function DevuseWorkspace({
         else void sendRemoteAction({ action: 'answer', id: pendingQuestionCommandId, value: trimmed }).catch(() => undefined)
         return
       }
-      if (!isComputerAvailable || runningCommandId) return
-      const commandId = `cmd-${Date.now()}`
-      const assistantMsg = {
-        id: `a-${Date.now() + 1}`,
-        role: 'assistant' as const,
-        content: '',
-        createdAt: stamp,
-        runState: {
-          commandId,
-          steps: [],
-        },
-      }
-      setThreads((prev) =>
-        prev.map((t) => {
-          if (t.id !== activeThread.id) return t
-          const nextTitle =
-            t.messages.length === 0
-              ? trimmed.length > 32
-                ? `${trimmed.slice(0, 32)}…`
-                : trimmed
-              : t.title
-          return {
-            ...t,
-            title: nextTitle,
-            updatedAt: stamp,
-            messages: [...t.messages, userMsg, assistantMsg],
-          }
-        }),
-      )
+
+      // Route through Text Chat front-end (`gemini-3.5-flash-lite`) first:
+      // - Small talk / greetings -> friendly reply, 0 PC tasks
+      // - Stop / cancel -> stop_task immediately
+      // - Actionable PC task -> send_task -> Devuse engine (saved skills / Terra)
       setDraft('')
-      setRunningCommandId(commandId)
       try {
-        if (isLocalDesktop && desktopDevuse) {
-          await desktopDevuse.submit({
-            id: commandId,
-            sessionId: activeThread.id,
-            text: trimmed,
-          })
-        } else {
-          await sendRemoteAction({
-            action: 'submit',
-            id: commandId,
-            sessionId: activeThread.id,
-            text: trimmed,
-          })
+        const recentHistory = activeThread.messages
+          .slice(-6)
+          .filter((m) => m.content.trim().length > 0)
+          .map((m) => ({ role: m.role, content: m.content.slice(0, 600) }))
+        const chatRes = await fetch('/api/devuse/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: trimmed,
+            history: recentHistory,
+            isRunningTask: runningCommandId !== null,
+          }),
+        })
+        if (chatRes.ok) {
+          const data = (await chatRes.json()) as {
+            ok?: boolean
+            action?:
+              | { type: 'reply'; text: string }
+              | { type: 'stop_task'; reason?: string; replyText?: string }
+              | { type: 'send_task'; instruction: string; replyText?: string }
+          }
+          if (data.ok && data.action?.type === 'reply') {
+            const replyMsg = {
+              id: `a-${Date.now() + 1}`,
+              role: 'assistant' as const,
+              content: data.action.text,
+              createdAt: stamp,
+            }
+            setThreads((prev) =>
+              prev.map((t) =>
+                t.id === activeThread.id
+                  ? { ...t, updatedAt: stamp, messages: [...t.messages, userMsg, replyMsg] }
+                  : t,
+              ),
+            )
+            return
+          }
+          if (data.ok && data.action?.type === 'stop_task') {
+            stopActiveCommand()
+            const stopMsg = {
+              id: `a-${Date.now() + 1}`,
+              role: 'assistant' as const,
+              content: data.action.replyText || 'تم إيقاف المهمة.',
+              createdAt: stamp,
+            }
+            setThreads((prev) =>
+              prev.map((t) =>
+                t.id === activeThread.id
+                  ? { ...t, updatedAt: stamp, messages: [...t.messages, userMsg, stopMsg] }
+                  : t,
+              ),
+            )
+            return
+          }
+          if (data.ok && data.action?.type === 'send_task') {
+            await dispatchPcTask(data.action.instruction || trimmed, { displayText: trimmed })
+            return
+          }
         }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        setRunningCommandId(null)
-        setThreads((prev) =>
-          prev.map((t) => ({
-            ...t,
-            messages: t.messages.map((m) =>
-              m.runState?.commandId === commandId
-                ? {
-                    ...m,
-                    runState: {
-                      ...m.runState,
-                      result: { ok: false, summary: msg },
-                    },
-                  }
-                : m,
-            ),
-          })),
-        )
+      } catch {
+        // Fallback cleanly to direct PC dispatch if front-end chat route is temporarily unreachable
       }
+
+      await dispatchPcTask(trimmed)
       return
     }
 
@@ -642,12 +824,29 @@ export function DevuseWorkspace({
           onModeChange={handleModeChange}
           onSend={() => void submitUserText(draft)}
           onStop={() => {
-            if (isLocalDesktop && desktopDevuse) void desktopDevuse.stop(runningCommandId ?? undefined)
-            else void sendRemoteAction({ action: 'stop', id: runningCommandId ?? undefined }).catch(() => undefined)
+            stopActiveCommand()
           }}
           onDescribeScreen={() => void submitUserText(copy.describeScreenPrompt)}
+          onStartLiveVoice={startLiveVoice}
         />
       </div>
+
+      <DevuseLiveVoiceOverlay
+        lang={lang}
+        state={liveVoiceState}
+        isRunningTask={runningCommandId !== null}
+        activeStepLabel={activeVoiceStepLabel}
+        onToggleMute={() => liveVoiceRef.current?.setMuted(!liveVoiceState.muted)}
+        onStopTask={stopActiveCommand}
+        onEnd={() => void liveVoiceRef.current?.stop()}
+        onInterrupt={() => liveVoiceRef.current?.interruptPlayback()}
+        onSilenceChange={(ms) => {
+          liveVoiceRef.current?.setSilenceDurationMs(ms)
+          if (typeof window !== 'undefined') {
+            window.localStorage.setItem('devuse_voice_silence_ms', String(ms))
+          }
+        }}
+      />
     </section>
   )
 }

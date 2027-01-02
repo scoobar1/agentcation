@@ -20,7 +20,7 @@ import {
   updateConversationContext,
 } from './conversationContext';
 import { normalizeQuery, phoneticKey } from './appText';
-import { askInApp } from './askInApp';
+import { askInApp, classifyAiDestination } from './askInApp';
 import { parseCommand, type ParsedCommand } from './commandParser';
 import { describeScreen, type DescribeTarget } from './describeScreen';
 import { findProject, launchEmulator, openCursor, runProjectScript } from './localTools';
@@ -777,11 +777,17 @@ export async function runCommandPipeline(
         };
       }
       if (task.tool === 'ask_in_app') {
+        const targetApp = String(task.args.app ?? '');
+        const submit = task.args.submit === true;
+        const readReply =
+          task.args.readReply === false
+            ? false
+            : task.args.readReply === true || (submit && classifyAiDestination(targetApp) !== 'other');
         const res = await askInApp({
-          targetApp: String(task.args.app ?? ''),
+          targetApp,
           question: String(task.args.question ?? ''),
-          submit: task.args.submit === true,
-          readReply: task.args.readReply === true,
+          submit,
+          readReply,
           baseURL: options.vlmBaseUrl,
           apiKey: options.vlmApiKey,
           describeModelName: options.describeModelName,

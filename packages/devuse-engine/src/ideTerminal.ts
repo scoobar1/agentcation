@@ -1028,23 +1028,280 @@ export function extractTypedLineFromBuffer(
 }
 
 /**
- * Read back the current command line in a terminal using terminal-safe selection
- * (Shift+Home -> Ctrl+Shift+C -> End, NEVER bare Ctrl+C which sends SIGINT!)
- * and always restore the user's previous clipboard.
+ * Split a compound terminal command string on top-level `;`, `&&`, or newlines
+ * while respecting single/double quotes and PowerShell `{ ... }` blocks.
+ * Ensures multi-command inputs like `node --version; git --version` run one by one.
  */
-async function readTerminalLineViaSelection(skipVisibilityGate = false): Promise<string | null> {
-  const sentinel = `__DEVUSE_LINE_CHECK_${Date.now()}__`;
+export function splitTerminalCommands(raw: string): string[] {
+  const input = (raw || '').trim();
+  if (!input) return [];
+  const parts: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  let braceDepth = 0;
+
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]!;
+    const prev = i > 0 ? input[i - 1] : '';
+    const next = i + 1 < input.length ? input[i + 1] : '';
+
+    if (quote) {
+      current += ch;
+      if (ch === quote && prev !== '\\' && prev !== '`') {
+        quote = null;
+      }
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === '{') {
+      braceDepth += 1;
+      current += ch;
+      continue;
+    }
+    if (ch === '}' && braceDepth > 0) {
+      braceDepth -= 1;
+      current += ch;
+      continue;
+    }
+
+    if (braceDepth === 0) {
+      if (ch === '\n' || ch === '\r' || ch === ';') {
+        const trimmed = current.trim();
+        if (trimmed) parts.push(trimmed);
+        current = '';
+        continue;
+      }
+      if (ch === '&' && next === '&') {
+        const trimmed = current.trim();
+        if (trimmed) parts.push(trimmed);
+        current = '';
+        i += 1;
+        continue;
+      }
+    }
+
+    current += ch;
+  }
+
+  const tail = current.trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+const TERMINAL_OUTPUT_ERROR_RE =
+  /(?:is not recognized as|CommandNotFoundException|not found\b|fatal:|npm ERR!|ERR_PNPM|SyntaxError:|ReferenceError:|TypeError:|Cannot find module|Access is denied|Permission denied|Exception calling)/i;
+
+const SHELL_PROMPT_ONLY_RE =
+  /^(?:PS\s+[^>]+>|[A-Za-z]:\\[^>]*>|[^$\n]*\$|[^#\n]*#)\s*$/;
+
+function redactTerminalSecrets(text: string): string {
+  return text
+    .replace(/\b(?:sk-[a-zA-Z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,})\b/g, '[REDACTED]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]{12,}/gi, '$1[REDACTED]')
+    .replace(/((?:API_?KEY|TOKEN|SECRET|PASSWORD)\s*=\s*)[^\s'"]+/gi, '$1[REDACTED]');
+}
+
+/**
+ * Extract the output of `command` from a full terminal buffer snapshot,
+ * detect whether the shell prompt has returned (command finished),
+ * and detect common command error markers.
+ */
+export function extractTerminalCommandOutput(
+  buffer: string | null,
+  command: string,
+): { promptReturned: boolean; output: string; hasError: boolean } {
+  if (!buffer) return { promptReturned: false, output: '', hasError: false };
+  const lines = buffer
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.replace(/[ \t]+$/, ''));
+
+  while (lines.length > 0 && lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+  if (lines.length === 0) return { promptReturned: false, output: '', hasError: false };
+
+  const lastLine = lines[lines.length - 1]!;
+  const promptReturned = SHELL_PROMPT_ONLY_RE.test(lastLine);
+  const endIdx = promptReturned ? lines.length - 1 : lines.length;
+
+  const trimmedCmd = command.trim();
+  let cmdIdx = -1;
+  for (let i = endIdx - 1; i >= 0; i -= 1) {
+    const line = lines[i]!;
+    if (trimmedCmd && (line.endsWith(trimmedCmd) || line.includes(trimmedCmd))) {
+      cmdIdx = i;
+      break;
+    }
+  }
+
+  const outputLines =
+    cmdIdx >= 0
+      ? lines.slice(cmdIdx + 1, endIdx)
+      : lines.slice(Math.max(0, endIdx - 10), endIdx);
+  const rawOutput = outputLines.join('\n').trim();
+  const safeOutput = redactTerminalSecrets(rawOutput).slice(0, 1200);
+  const hasError = safeOutput.length > 0 && TERMINAL_OUTPUT_ERROR_RE.test(safeOutput);
+  return { promptReturned, output: safeOutput, hasError };
+}
+
+async function readVsCodeTerminalBufferViaSelectAll(skipVisibilityGate = false): Promise<string | null> {
+  const sentinel = `__DEVUSE_VSCODE_BUF_${Date.now()}__`;
+  const previousClipboard = await readWindowsClipboard().catch(() => '');
+  try {
+    // Open Command Palette (F1) -> paste "Terminal: Select All" -> Enter
+    await runInPsWorker(
+      '[DevuseWin.Native]::keybd_event(0x70,0,0,0); Start-Sleep -Milliseconds 35; [DevuseWin.Native]::keybd_event(0x70,0,2,0);',
+      3000,
+    );
+    await new Promise((r) => setTimeout(r, 340));
+    await writeWindowsClipboard('Terminal: Select All');
+    await runInPsWorker(
+      '[DevuseWin.Native]::keybd_event(0x11,0,0,0); [DevuseWin.Native]::keybd_event(0x56,0,0,0); Start-Sleep -Milliseconds 35; [DevuseWin.Native]::keybd_event(0x56,0,2,0); [DevuseWin.Native]::keybd_event(0x11,0,2,0);',
+      3000,
+    );
+    await new Promise((r) => setTimeout(r, 320));
+    await runInPsWorker(
+      '[DevuseWin.Native]::keybd_event(0x0D,0,0,0); Start-Sleep -Milliseconds 35; [DevuseWin.Native]::keybd_event(0x0D,0,2,0);',
+      3000,
+    );
+    await new Promise((r) => setTimeout(r, 200));
+
+    await writeWindowsClipboard(sentinel);
+    await pressKeys('Ctrl+Shift+C', realTypingDeps, { skipVisibilityGate });
+    await new Promise((r) => setTimeout(r, 140));
+    await pressKeys('End', realTypingDeps, { skipVisibilityGate });
+
+    const copied = await readWindowsClipboard().catch(() => '');
+    if (!copied || copied === sentinel) return null;
+    return copied;
+  } catch {
+    return null;
+  } finally {
+    await writeWindowsClipboard(previousClipboard).catch(() => undefined);
+  }
+}
+
+async function waitAndReadTerminalOutput(
+  command: string,
+  procName: string | null,
+  skipVisibilityGate: boolean,
+): Promise<{ promptReturned: boolean; output: string; hasError: boolean }> {
+  const isVsCodeFamily = Boolean(
+    procName && /^(code|code - insiders|cursor|windsurf|antigravity)$/i.test(procName),
+  );
+  if (isVsCodeFamily) {
+    let last = { promptReturned: false, output: '', hasError: false };
+    for (const delay of [500, 1200, 1800, 2500]) {
+      await new Promise((r) => setTimeout(r, delay));
+      const buf = await readVsCodeTerminalBufferViaSelectAll(skipVisibilityGate);
+      if (buf) {
+        last = extractTerminalCommandOutput(buf, command);
+        if (last.promptReturned) return last;
+      }
+    }
+    return last;
+  }
+
+  // Native terminal (Windows Terminal / PowerShell / cmd): poll UIA buffer until prompt returns
+  let last = { promptReturned: false, output: '', hasError: false };
+  let prevBuf = '';
+  let stableTicks = 0;
+  for (let i = 0; i < 16; i += 1) {
+    await new Promise((r) => setTimeout(r, i === 0 ? 350 : 450));
+    const buf = await readFocusedElementTextViaUia().catch(() => null);
+    if (!buf) break;
+    last = extractTerminalCommandOutput(buf, command);
+    if (last.promptReturned) return last;
+    if (buf === prevBuf) {
+      stableTicks += 1;
+      if (stableTicks >= 3) return last;
+    } else {
+      stableTicks = 0;
+      prevBuf = buf;
+    }
+  }
+  return last;
+}
+
+/**
+ * Read back the current command line inside VS Code / Cursor / Windsurf / Antigravity's
+ * integrated terminal (xterm.js + PowerShell PSReadLine on Windows):
+ * - xterm.js renders to canvas and keeps `xterm-helper-textarea` empty in UIA, and
+ *   ignores `Ctrl+Insert` / `Ctrl+Shift+C` for PSReadLine selections.
+ * - On an idle prompt right after pasting/typing (before Enter), `Ctrl+A` selects the
+ *   current input line in PSReadLine and `Ctrl+C` (`CopyOrCancelLine`) copies the
+ *   selection to the clipboard without cancelling or clearing the line; `End` restores
+ *   the caret to the end of the line, and the user's prior clipboard is always restored.
+ */
+async function readVsCodeTerminalLine(): Promise<string | null> {
+  const sentinel = `__DEVUSE_VSCODE_LINE_${Date.now()}__`;
   const previousClipboard = await readWindowsClipboard().catch(() => '');
   try {
     await writeWindowsClipboard(sentinel);
+    await runInPsWorker(
+      '[DevuseWin.Native]::keybd_event(0x11,0,0,0); [DevuseWin.Native]::keybd_event(0x41,0,0,0); Start-Sleep -Milliseconds 35; [DevuseWin.Native]::keybd_event(0x41,0,2,0); [DevuseWin.Native]::keybd_event(0x11,0,2,0); Start-Sleep -Milliseconds 60; [DevuseWin.Native]::keybd_event(0x11,0,0,0); [DevuseWin.Native]::keybd_event(0x43,0,0,0); Start-Sleep -Milliseconds 35; [DevuseWin.Native]::keybd_event(0x43,0,2,0); [DevuseWin.Native]::keybd_event(0x11,0,2,0); Start-Sleep -Milliseconds 50; [DevuseWin.Native]::keybd_event(0x23,0,1,0); Start-Sleep -Milliseconds 30; [DevuseWin.Native]::keybd_event(0x23,0,3,0);',
+      4000,
+    );
+    await new Promise((r) => setTimeout(r, 90));
+    const copied = await readWindowsClipboard().catch(() => '');
+    if (!copied || copied === sentinel) return null;
+    return extractTypedLineFromBuffer(null, copied);
+  } catch {
+    return null;
+  } finally {
+    await writeWindowsClipboard(previousClipboard).catch(() => undefined);
+  }
+}
+
+/**
+ * Read back the current command line in a terminal using terminal-safe selection
+ * and always restore the user's clipboard.
+ *
+ * Strategy order:
+ * 1. For VS Code / Cursor / Windsurf / Antigravity: PSReadLine Ctrl+A -> Ctrl+C -> End
+ *    (only called right after typing on an idle prompt before Enter).
+ * 2. Shift+Home -> Ctrl+Insert -> End (PSReadLine / Windows Edit controls).
+ * 3. Shift+Home -> Ctrl+Shift+C -> End (Windows Terminal & xterm selections).
+ */
+async function readTerminalLineViaSelection(
+  skipVisibilityGate = false,
+  procName?: string | null,
+): Promise<string | null> {
+  if (procName && /^(code|code - insiders|cursor|windsurf|antigravity)$/i.test(procName)) {
+    const viaVsCode = await readVsCodeTerminalLine();
+    if (viaVsCode !== null) return viaVsCode;
+  }
+  const sentinel = `__DEVUSE_LINE_CHECK_${Date.now()}__`;
+  const previousClipboard = await readWindowsClipboard().catch(() => '');
+  const tryCopyChord = async (copyChord: 'Ctrl+Insert' | 'Ctrl+Shift+C'): Promise<string | null> => {
+    await writeWindowsClipboard(sentinel);
     await pressKeys('Shift+Home', realTypingDeps, { skipVisibilityGate });
     await new Promise((r) => setTimeout(r, 70));
-    await pressKeys('Ctrl+Shift+C', realTypingDeps, { skipVisibilityGate });
-    await new Promise((r) => setTimeout(r, 120));
+    await pressKeys(copyChord, realTypingDeps, { skipVisibilityGate });
+    await new Promise((r) => setTimeout(r, 110));
     await pressKeys('End', realTypingDeps, { skipVisibilityGate });
     const copied = await readWindowsClipboard().catch(() => '');
     if (!copied || copied === sentinel) return null;
-    return copied.replace(/\r?\n$/, '');
+    const line = copied.replace(/\r?\n$/, '');
+    // Strip shell prompt prefix if the terminal selection included the prompt
+    return line.replace(SHELL_PROMPT_PREFIX_RE, '');
+  };
+
+  try {
+    const viaInsert = await tryCopyChord('Ctrl+Insert');
+    if (viaInsert !== null) return viaInsert;
+
+    const viaCtrlShiftC = await tryCopyChord('Ctrl+Shift+C');
+    if (viaCtrlShiftC !== null) return viaCtrlShiftC;
+
+    return null;
   } catch {
     return null;
   } finally {
@@ -1085,6 +1342,48 @@ export async function runInIdeTerminal(
   // If caller requested isolated direct execution with stdout/stderr/exitCode capture
   if (opts.directExec) {
     return executeTerminalCommandVerified(command, opts.directExec);
+  }
+
+  // Run compound commands (e.g. `node --version; git --version` or `a && b`) one by one
+  const subCommands = splitTerminalCommands(command);
+  if (subCommands.length > 1) {
+    const stepSummaries: string[] = [];
+    let lastResult: TerminalRunResult | null = null;
+    for (let idx = 0; idx < subCommands.length; idx += 1) {
+      const subCmd = subCommands[idx]!;
+      const res = await runInIdeTerminal(
+        subCmd,
+        idx === subCommands.length - 1 ? { postVerify: opts.postVerify } : {},
+        deps,
+      );
+      lastResult = res;
+      const outSnippet = res.stdout ? ` -> ${res.stdout.replace(/\s+/g, ' ').slice(0, 120)}` : '';
+      stepSummaries.push(
+        `${idx + 1}/${subCommands.length} (${subCmd}): ${res.ok ? `OK${outSnippet}` : res.reason ?? 'FAILED'}`,
+      );
+      if (!res.ok) {
+        return {
+          ...res,
+          durationMs: Date.now() - startedAt,
+          summary: `توقف التنفيذ عند الأمر ${idx + 1}/${subCommands.length} ("${subCmd}"): ${res.summary}`,
+        };
+      }
+      if (idx < subCommands.length - 1) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    return {
+      ...(lastResult ?? {
+        ok: true,
+        state: 'COMMAND_ACCEPTED' as const,
+        verdict: 'UNVERIFIED' as const,
+        secretScreenshotWarning,
+        summary: '',
+      }),
+      durationMs: Date.now() - startedAt,
+      confirmedTypedLine: subCommands.join(' ; '),
+      summary: `تم تنفيذ ${subCommands.length} أوامر واحد تلو الآخر:\n${stepSummaries.join('\n')}`,
+    };
   }
 
   const fg = await (deps.getForegroundWindow ?? getForegroundWindowInfo)();
@@ -1144,10 +1443,16 @@ export async function runInIdeTerminal(
       return command;
     }
     const afterUiaText = await readFocusedElementTextViaUia().catch(() => null);
-    if (afterUiaText !== null) {
-      return extractTypedLineFromBuffer(beforeUiaText, afterUiaText);
+    // VS Code / Electron xterm.js focuses a hidden <textarea class="xterm-helper-textarea">
+    // whose UIA ValuePattern is ALWAYS "" (empty). Treat empty UIA text as unreadable so we
+    // fall through to terminal-safe selection readback instead of false pre_enter_mismatch("").
+    if (afterUiaText !== null && afterUiaText.trim().length > 0) {
+      const extracted = extractTypedLineFromBuffer(beforeUiaText, afterUiaText);
+      if (extracted !== null && extracted.trim().length > 0) {
+        return extracted;
+      }
     }
-    return readTerminalLineViaSelection(Boolean(deps.skipVisibilityGate));
+    return readTerminalLineViaSelection(Boolean(deps.skipVisibilityGate), procName);
   };
 
   let confirmedTypedLine: string | null = null;
@@ -1230,7 +1535,63 @@ export async function runInIdeTerminal(
     };
   }
 
-  await new Promise((r) => setTimeout(r, isMockedUnitTest ? 20 : 900));
+  if (isMockedUnitTest || deps.readTypedLineFn) {
+    await new Promise((r) => setTimeout(r, isMockedUnitTest ? 20 : 120));
+  } else if (!opts.postVerify) {
+    // Wait for the command to finish in the interactive terminal and read its actual output
+    const observed = await waitAndReadTerminalOutput(
+      command,
+      procName,
+      Boolean(deps.skipVisibilityGate),
+    );
+    if (observed.promptReturned) {
+      if (observed.hasError) {
+        return {
+          ok: false,
+          state: 'COMMAND_FAILED',
+          verdict: 'FAILED',
+          durationMs: Date.now() - startedAt,
+          stdout: observed.output,
+          confirmedTypedLine,
+          inputMode,
+          detectedLayout,
+          reason: 'terminal_command_error',
+          secretScreenshotWarning,
+          summary: `الأمر "${command}" انتهى بخطأ:\n${observed.output}`,
+        };
+      }
+      return {
+        ok: true,
+        state: 'COMMAND_SUCCEEDED',
+        verdict: 'VERIFIED',
+        durationMs: Date.now() - startedAt,
+        stdout: observed.output,
+        confirmedTypedLine,
+        inputMode,
+        detectedLayout,
+        secretScreenshotWarning,
+        summary: observed.output
+          ? `تم تنفيذ "${command}" — النتيجة:\n${observed.output}`
+          : `تم تنفيذ "${command}" في "${fg.title || 'التيرمينال'}" وانتهى الأمر بنجاح.`,
+      };
+    }
+    return {
+      ok: true,
+      state: 'COMMAND_ACCEPTED',
+      verdict: 'UNVERIFIED',
+      durationMs: Date.now() - startedAt,
+      stdout: observed.output || undefined,
+      confirmedTypedLine,
+      inputMode,
+      detectedLayout,
+      secretScreenshotWarning,
+      summary: observed.output
+        ? `تم إرسال "${command}" (ما زال يعمل أو لم يعد الـ prompt بعد) — آخر مخرجات:\n${observed.output}`
+        : `تم تأكيد السطر وإرسال "${command}" إلى "${fg.title || 'التيرمينال'}" (لم يتم تأكيد انتهاء الأمر بعد).`,
+    };
+  } else {
+    await new Promise((r) => setTimeout(r, 900));
+  }
 
   if (opts.postVerify) {
     try {

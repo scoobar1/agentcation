@@ -25,6 +25,16 @@ export interface AskInAppOptions {
   signal?: AbortSignal;
 }
 
+export interface AskInAppTimings {
+  focusMs: number;
+  typeAndVerifyMs: number;
+  sendMs: number;
+  replyWaitMs: number;
+  replyReadMs: number;
+  totalMs: number;
+  fieldFocusedVia?: string;
+}
+
 export interface AskInAppResult {
   ok: boolean;
   destination: AiDestination;
@@ -33,6 +43,7 @@ export interface AskInAppResult {
   replyMethod?: 'describe_screen' | 'clipboard';
   replyText?: string;
   url?: string;
+  timings?: AskInAppTimings;
   summary: string;
   reason?: string;
 }
@@ -46,6 +57,7 @@ export interface AskInAppDeps {
   sendEnter(): Promise<{ ok: boolean }>;
   waitForStable(ms: number): Promise<void>;
   readReplyViaDescribe(target: string): Promise<{ ok: boolean; summary: string }>;
+  onProgress?: (label: string) => void;
   assertRisky(desc: string): void;
   inputFieldDeps?: InputFieldDeps;
   skipVisibilityGate?: boolean;
@@ -162,30 +174,39 @@ export async function waitForReplyComplete(
   captureScreen: (() => Promise<string | undefined>) | undefined,
   waitFn: (ms: number) => Promise<void>,
   signal?: AbortSignal,
-  maxChecks = 14,
+  maxChecks = 24,
 ): Promise<{ stabilized: boolean; checks: number }> {
   if (!captureScreen) {
-    await waitFn(4500);
+    await waitFn(2500);
     return { stabilized: false, checks: 0 };
   }
-  await waitFn(2000);
+  await waitFn(900);
   let prevImg = await captureScreen().catch(() => undefined);
   let stableTicks = 0;
   let sawStreaming = false;
 
   for (let check = 1; check <= maxChecks; check += 1) {
     if (signal?.aborted) return { stabilized: false, checks: check };
-    await waitFn(1800);
+    await waitFn(900);
     const currImg = await captureScreen().catch(() => undefined);
     if (!currImg) continue;
-    if (prevImg && hasVisualScreenDiff(prevImg, currImg)) {
-      sawStreaming = true;
-      stableTicks = 0;
-    } else if (prevImg) {
-      stableTicks += 1;
-      // Once streaming started (or after at least 2 stable ticks = ~3.6s of no change), reply is complete!
-      if (stableTicks >= 2 && (sawStreaming || check >= 3)) {
-        return { stabilized: true, checks: check };
+    if (prevImg) {
+      // For real full-screen JPEGs (>5KB), a 1px blinking cursor shifts all Huffman bytes
+      // while barely changing compressed length (<0.4% / <450 bytes). Only treat significant
+      // payload growth/change as active streaming so completed replies don't stall for 28s.
+      const isLargeRealImage = prevImg.length > 5000 && currImg.length > 5000;
+      const streamingDiff = isLargeRealImage
+        ? Math.abs(currImg.length - prevImg.length) > Math.max(450, Math.floor(prevImg.length * 0.004))
+        : hasVisualScreenDiff(prevImg, currImg);
+      if (streamingDiff) {
+        sawStreaming = true;
+        stableTicks = 0;
+      } else {
+        stableTicks += 1;
+        // Once streaming started (or after 2 stable ticks = ~1.8s of no change), reply is complete
+        if (stableTicks >= 2 && (sawStreaming || check >= 2)) {
+          return { stabilized: true, checks: check };
+        }
       }
     }
     prevImg = currImg;
@@ -241,6 +262,16 @@ export async function askInApp(
     deps.assertRisky(`send message in ${opts.targetApp}`);
   }
 
+  const startedAt = Date.now();
+  const timings: AskInAppTimings = {
+    focusMs: 0,
+    typeAndVerifyMs: 0,
+    sendMs: 0,
+    replyWaitMs: 0,
+    replyReadMs: 0,
+    totalMs: 0,
+  };
+
   let pathUsed: AskInAppResult['pathUsed'] = 'type_fallback';
   let verdict: AskInAppResult['verdict'] = 'UNVERIFIED';
   let usedUrl: string | undefined;
@@ -259,7 +290,8 @@ export async function askInApp(
     summary: string;
   }> => {
     if (deps.inputFieldDeps) {
-      // Type with verification FIRST (submit: false), then capture pre-Enter state, press Enter, and verify sent!
+      const tTypeStart = Date.now();
+      // Type with verification FIRST (submit: false), then press Enter and verify sent!
       const typedRes = await typeIntoFieldVerified(
         {
           text: opts.question,
@@ -269,6 +301,8 @@ export async function askInApp(
         },
         deps.inputFieldDeps,
       );
+      timings.typeAndVerifyMs = Date.now() - tTypeStart;
+      timings.fieldFocusedVia = typedRes.fieldFocusedVia;
       if (!typedRes.ok) {
         return {
           ok: false,
@@ -293,14 +327,21 @@ export async function askInApp(
         };
       }
 
-      const beforeSendImg = deps.inputFieldDeps.captureScreen
-        ? await deps.inputFieldDeps.captureScreen().catch(() => undefined)
-        : undefined;
+      const tSendStart = Date.now();
+      // Only capture beforeSendImg if UIA cannot read the focused input value
+      const preSendVal = deps.inputFieldDeps.readFocusedInputValue
+        ? await deps.inputFieldDeps.readFocusedInputValue().catch(() => null)
+        : null;
+      const beforeSendImg =
+        preSendVal === null && deps.inputFieldDeps.captureScreen
+          ? await deps.inputFieldDeps.captureScreen().catch(() => undefined)
+          : undefined;
 
       const enterRes = deps.inputFieldDeps.pressKeysFn
         ? await deps.inputFieldDeps.pressKeysFn('Enter')
         : await deps.sendEnter();
       if (!enterRes.ok) {
+        timings.sendMs = Date.now() - tSendStart;
         return {
           ok: false,
           path: typedRes.fieldFocusedVia === 'vision_click' ? 'visual_verified_input' : 'uia_type',
@@ -311,16 +352,22 @@ export async function askInApp(
         };
       }
 
-      await deps.waitForStable(650);
-
-      // Post-send evidence check: (1) input box cleared, OR (2) visual screen diff after Enter
+      // Adaptive post-send check: poll UIA cleared quickly (200ms, then 300ms) instead of fixed 1200ms wait
       let cleared = false;
       if (deps.inputFieldDeps.readFocusedInputValue) {
-        const afterVal = await deps.inputFieldDeps.readFocusedInputValue().catch(() => null);
-        if (afterVal !== null && afterVal.trim().length < Math.max(2, Math.floor(opts.question.trim().length * 0.2))) {
-          cleared = true;
+        for (const delay of [200, 300]) {
+          await deps.waitForStable(delay);
+          const afterVal = await deps.inputFieldDeps.readFocusedInputValue().catch(() => null);
+          if (afterVal !== null && afterVal.trim().length < Math.max(2, Math.floor(opts.question.trim().length * 0.2))) {
+            cleared = true;
+            break;
+          }
+          if (afterVal === null) break;
         }
+      } else {
+        await deps.waitForStable(300);
       }
+
       let visualChanged = false;
       if (!cleared && beforeSendImg && deps.inputFieldDeps.captureScreen) {
         const afterSendImg = await deps.inputFieldDeps.captureScreen().catch(() => undefined);
@@ -328,6 +375,7 @@ export async function askInApp(
           visualChanged = true;
         }
       }
+      timings.sendMs = Date.now() - tSendStart;
 
       const confirmed = typedRes.verdict === 'VERIFIED' && (cleared || visualChanged);
       return {
@@ -376,24 +424,28 @@ export async function askInApp(
 
   // 1) Prefer installed desktop app if present for ChatGPT / Claude (Gemini is web-only on Windows)
   if ((dest === 'chatgpt' || dest === 'claude') && opts.preferWeb !== true) {
+    const tFocusStart = Date.now();
     const desktopAppLabel = dest === 'chatgpt' ? 'ChatGPT' : 'Claude';
     let desk = await deps.focusDesktopApp(desktopAppLabel).catch(() => ({ ok: false, title: undefined }));
     if (!desk.ok && deps.launchDesktopApp) {
       desk = await deps.launchDesktopApp(desktopAppLabel).catch(() => ({ ok: false, title: undefined }));
       if (desk.ok) {
-        await deps.waitForStable(1200);
+        await deps.waitForStable(600);
       }
     }
     if (desk.ok) {
-      await deps.waitForStable(500);
+      await deps.waitForStable(150);
+      timings.focusMs = Date.now() - tFocusStart;
       const res = await typeAndVerifySent(AI_PROMPT_FIELD_HINTS[dest], desk.title ?? desktopAppLabel);
       if (!res.ok) {
+        timings.totalMs = Date.now() - startedAt;
         return {
           ok: false,
           destination: dest,
           pathUsed: res.path,
           verdict: 'FAILED',
           reason: res.reason,
+          timings,
           summary: res.summary,
         };
       }
@@ -484,28 +536,43 @@ export async function askInApp(
   }
 
   if (shouldSubmit && opts.readReply) {
+    const displayLabel =
+      dest === 'chatgpt' ? 'ChatGPT' : dest === 'claude' ? 'Claude' : dest === 'gemini' ? 'Gemini' : opts.targetApp;
+    deps.onProgress?.(`جاري انتظار رد ${displayLabel}…`);
+    const tWaitStart = Date.now();
     await waitForReplyComplete(deps.inputFieldDeps?.captureScreen, deps.waitForStable, opts.signal);
-    const desc = await deps.readReplyViaDescribe(opts.targetApp);
+    timings.replyWaitMs = Date.now() - tWaitStart;
+
+    deps.onProgress?.(`جاري قراءة رد ${displayLabel}…`);
+    const tReadStart = Date.now();
+    const desc = await deps.readReplyViaDescribe(displayLabel);
+    timings.replyReadMs = Date.now() - tReadStart;
+    timings.totalMs = Date.now() - startedAt;
+
+    const cleanReply = (desc.summary || '').trim();
     return {
       ok: desc.ok,
       destination: dest,
       pathUsed,
       verdict: desc.ok && sendConfirmed ? 'VERIFIED' : 'UNVERIFIED',
       replyMethod: 'describe_screen',
-      replyText: desc.summary,
+      replyText: cleanReply,
       url: usedUrl,
-      summary: desc.ok
-        ? desc.summary
-        : `لم أتمكن من التأكد من قراءة الرد في ${opts.targetApp} (couldn't confirm reply: ${desc.summary}).`,
+      timings,
+      summary: desc.ok && cleanReply
+        ? `رد ${displayLabel}:\n${cleanReply}`
+        : `لم أتمكن من التأكد من قراءة الرد في ${displayLabel} (couldn't confirm reply: ${cleanReply || 'empty'}).`,
     };
   }
 
+  timings.totalMs = Date.now() - startedAt;
   return {
     ok: true,
     destination: dest,
     pathUsed,
     verdict,
     url: usedUrl,
+    timings,
     summary: shouldSubmit
       ? verdict === 'VERIFIED'
         ? `تم إرسال الرسالة في ${opts.targetApp} والتحقق من إرسالها بنجاح.`

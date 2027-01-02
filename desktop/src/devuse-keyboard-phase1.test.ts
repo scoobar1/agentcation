@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  askInApp,
+  classifySensitiveActionConfirmation,
   extractTypedLineFromBuffer,
   isArabicLangId,
   isEnglishLangId,
+  isNonIdempotentSubmitTarget,
   pasteText,
   pressKeys,
   runInIdeTerminal,
+  splitTerminalCommands,
   typeText,
   type KeyboardLayoutInfo,
   type TypingDeps,
@@ -234,4 +238,141 @@ test('Phase 1: runInIdeTerminal confirms exact line before Enter, retries on mis
   assert.equal(resB.reason, 'pre_enter_mismatch');
   assert.equal(keysB.includes('Enter'), false);
   assert.deepEqual(keysB, ['Esc']);
+});
+
+test('Master Plan Phase 1: splitTerminalCommands splits chained commands cleanly while preserving quotes and blocks', () => {
+  assert.deepEqual(splitTerminalCommands('node --version; git --version'), [
+    'node --version',
+    'git --version',
+  ]);
+  assert.deepEqual(splitTerminalCommands('git status && git log -1\npwd'), [
+    'git status',
+    'git log -1',
+    'pwd',
+  ]);
+  assert.deepEqual(splitTerminalCommands('echo "a; b && c"; ls'), [
+    'echo "a; b && c"',
+    'ls',
+  ]);
+  assert.deepEqual(splitTerminalCommands('Get-ChildItem | Where-Object { $_.Length -gt 0; $true }'), [
+    'Get-ChildItem | Where-Object { $_.Length -gt 0; $true }',
+  ]);
+});
+
+test('Master Plan Phase 1: runInIdeTerminal runs chained commands one by one and stops on failure', async () => {
+  const executed: string[] = [];
+  let lastTyped = '';
+  const res = await runInIdeTerminal(
+    'node --version; git --version',
+    {},
+    {
+      skipVisibilityGate: true,
+      getForegroundWindow: async () => ({ hwnd: 10, pid: 20, title: 'Visual Studio Code' }),
+      getProcessNameByPid: async () => 'Code',
+      getFocusedKeyboardLayout: async () => EN_US_LAYOUT,
+      typeTextFn: async (text) => {
+        lastTyped = text;
+        executed.push(text);
+        return { ok: true, mode: 'clipboard', summary: 'ok' };
+      },
+      readTypedLineFn: async () => lastTyped,
+      pressKeysFn: async (k) => ({ ok: true, summary: k }),
+    },
+  );
+  assert.equal(res.ok, true);
+  assert.deepEqual(executed, ['node --version', 'git --version']);
+});
+
+test('Master Plan Phase 1: askInApp uses fast already-focused UIA path (0 vision locate calls), records timings, and shows replyText', async () => {
+  let visionLocateCalls = 0;
+  let capturedCount = 0;
+  let boxValue = '';
+  const res = await askInApp(
+    { targetApp: 'ChatGPT', question: '2+2=?', submit: true, readReply: true },
+    {
+      skipVisibilityGate: true,
+      openUrl: async () => ({ ok: true }),
+      focusDesktopApp: async () => ({ ok: true, title: 'ChatGPT' }),
+      focusInputViaUia: async () => true,
+      typeQuestion: async () => ({ ok: true }),
+      sendEnter: async () => ({ ok: true }),
+      waitForStable: async () => undefined,
+      readReplyViaDescribe: async () => ({ ok: true, summary: '4' }),
+      assertRisky: () => undefined,
+      inputFieldDeps: {
+        inspectFocusedInput: async () => ({ found: true, alreadyFocused: true, value: boxValue }),
+        readFocusedInputValue: async () => boxValue,
+        typeTextFn: async (t) => {
+          boxValue = t;
+          return { ok: true, mode: 'clipboard', summary: 'ok' };
+        },
+        pressKeysFn: async (k) => {
+          if (k === 'Enter') boxValue = '';
+          return { ok: true, summary: k };
+        },
+        captureScreen: async () => {
+          capturedCount += 1;
+          return 'data:image/png;base64,STABLE_FRAME';
+        },
+        locateViaVision: async () => {
+          visionLocateCalls += 1;
+          return { ok: true, found: true, xNorm: 0.5, yNorm: 0.9, label: 'box' };
+        },
+        sleep: async () => undefined,
+      },
+    },
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.verdict, 'VERIFIED');
+  assert.equal(visionLocateCalls, 0, 'Fast UIA path must not call vision locate when input is already focused');
+  assert.equal(res.replyText, '4');
+  assert.match(res.summary, /4/);
+  assert.ok(res.timings && typeof res.timings.totalMs === 'number');
+  assert.equal(res.timings.fieldFocusedVia, 'already_focused');
+  assert.ok(capturedCount >= 2, 'waitForReplyComplete should still poll screenshots to confirm reply finished');
+});
+
+test('Section 4: Posts & buttons policy (user exact text = no prompt, model-authored = confirm, delete/payment = always confirm, single-press)', () => {
+  // User says "انشر" + exact literal text -> no extra prompt
+  const userPost = classifySensitiveActionConfirmation({
+    tool: 'click_on_screen',
+    userPrompt: 'انشر بوست اهلا بالجميع',
+    targetText: 'نشر',
+    typedText: 'اهلا بالجميع',
+  });
+  assert.equal(userPost.requiresConfirmation, false);
+
+  // Model-authored text -> must show text and wait for user yes
+  const modelPost = classifySensitiveActionConfirmation({
+    tool: 'click_on_screen',
+    userPrompt: 'اكتب بوست عن الذكاء الاصطناعي وانشره',
+    targetText: 'Publish',
+    typedText: 'الذكاء الاصطناعي يغير المستقبل...',
+    textAuthoredByModel: true,
+  });
+  assert.equal(modelPost.requiresConfirmation, true);
+  assert.equal(modelPost.category, 'model_authored_text');
+
+  // Delete and payment ALWAYS confirm even if explicitly requested
+  const del = classifySensitiveActionConfirmation({
+    tool: 'click_on_screen',
+    userPrompt: 'احذف الحساب',
+    targetText: 'Delete',
+  });
+  assert.equal(del.requiresConfirmation, true);
+  assert.equal(del.category, 'delete');
+
+  const pay = classifySensitiveActionConfirmation({
+    tool: 'click_on_screen',
+    userPrompt: 'ادفع دلوقتي',
+    targetText: 'Pay now',
+  });
+  assert.equal(pay.requiresConfirmation, true);
+  assert.equal(pay.category, 'payment');
+
+  // Non-idempotent submit/publish targets detected for single-press guard
+  assert.equal(isNonIdempotentSubmitTarget('Publish'), true);
+  assert.equal(isNonIdempotentSubmitTarget('نشر'), true);
+  assert.equal(isNonIdempotentSubmitTarget('Send'), true);
+  assert.equal(isNonIdempotentSubmitTarget('Settings'), false);
 });

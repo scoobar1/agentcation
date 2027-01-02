@@ -1,14 +1,14 @@
 import { setPathsAdapter, type EngineAdapters, type GatewayErrorCode, type GatewayPlanTask } from './adapters';
 import { AppIndexService } from './appIndex';
 import { openApp, openWebUrl, realDeps } from './appLauncher';
-import { setAppLogger } from './appLogger';
+import { getAppLogger, setAppLogger } from './appLogger';
 import { resolveApp } from './appResolver';
-import { askInApp, realAskInAppDeps } from './askInApp';
+import { askInApp, classifyAiDestination, realAskInAppDeps } from './askInApp';
 import { parseColloquialClick } from './clickLexicon';
 import { parseCommand, type ParsedCommand } from './commandParser';
 import { runCommandPipeline, type PipelineRunOptions } from './commandPipeline';
 import { appendDebugTrace, isDebugTraceEnabled } from './debugTrace';
-import { classifySensitiveActionConfirmation } from './describeScreen';
+import { classifySensitiveActionConfirmation, isNonIdempotentSubmitTarget } from './describeScreen';
 import { restartAndroidEmulator, startAndroidEmulatorVerified } from './emulatorTools';
 import {
   getRetryPolicyForTool,
@@ -1234,6 +1234,24 @@ export function createDevuseEngine(
                             },
                           };
                         }
+                        // Never press a publish/send/submit button twice if the outcome is unclear!
+                        if (isNonIdempotentSubmitTarget(targetText)) {
+                          return {
+                            ok: true,
+                            verdict: 'UNVERIFIED' as const,
+                            beforeSnapshot: uiaBeforeSnap,
+                            afterSnapshot: uiaAfterSnap,
+                            strategyUsed: `uia_click:${clickType}:single_press`,
+                            route: 'index',
+                            detail: `ضغطت على "${uiaHit.label ?? targetText}" مرة واحدة فقط، لكن النتيجة غير واضحة على الشاشة — لم أضغط مرة تانية تجنباً للتكرار. راجع النتيجة من فضلك.`,
+                            outcome: {
+                              launched: true,
+                              foreground: true,
+                              ready: false,
+                              strategy: 'uia_click',
+                            },
+                          };
+                        }
                         // UIA click produced NO_EFFECT -> fall through to vision locate instead of fake success
                       }
                     }
@@ -1626,7 +1644,11 @@ export function createDevuseEngine(
                     const targetApp = String(task.args.targetApp ?? 'chatgpt');
                     const question = String(task.args.question ?? '');
                     const submit = task.args.submit === true;
-                    const readReply = task.args.readReply === true;
+                    const aiDest = classifyAiDestination(targetApp);
+                    const readReply =
+                      task.args.readReply === false
+                        ? false
+                        : task.args.readReply === true || (submit && aiDest !== 'other');
                     const sendDecision = classifySensitiveActionConfirmation({
                       tool: 'ask_in_app',
                       userPrompt: input.text,
@@ -1704,7 +1726,7 @@ export function createDevuseEngine(
                         },
                         waitForStable: (ms) =>
                           new Promise<void>((resolve) => {
-                            const timer = setTimeout(resolve, Math.max(ms, 1200));
+                            const timer = setTimeout(resolve, Math.max(0, ms));
                             controller.signal.addEventListener(
                               'abort',
                               () => {
@@ -1714,16 +1736,28 @@ export function createDevuseEngine(
                               { once: true },
                             );
                           }),
+                        onProgress: (label) => {
+                          queue.push({
+                            type: 'step_progress',
+                            id: input.id,
+                            taskId: task.id,
+                            label,
+                            stepIndex: 0,
+                            totalSteps: gwTasks.length,
+                            elapsedMs: Date.now() - taskStartedAt,
+                            strategy: 'ask_in_app',
+                          });
+                        },
                         readReplyViaDescribe: async (appName) => {
                           if (canUseVision && adapters.model?.describe && adapters.capture?.capturePrimaryScreenDataUrl) {
                             const img = await adapters.capture.capturePrimaryScreenDataUrl().catch(() => undefined);
                             if (img) {
                               const d = await adapters.model.describe({
                                 taskType: 'describe',
-                                text: `اقرأ ولخّص آخر رد ظاهر من ${appName} على السؤال: "${question}" بدقة.`,
+                                text: `انسخ نص آخر رد ظاهر من ${appName} على السؤال "${question}" كما هو بدقة ووضوح (بدون وصف واجهة التطبيق).`,
                                 imageDataUrl: img,
                                 locale: settings?.language ?? 'ar',
-                                clientVersion: adapters.clientVersion ?? '0.3.0',
+                                clientVersion: adapters.clientVersion ?? '0.3.5',
                               });
                               if (d.ok) return { ok: true, summary: d.summary };
                             }
@@ -1732,6 +1766,17 @@ export function createDevuseEngine(
                         },
                       },
                     );
+                    if (askRes.timings) {
+                      getAppLogger().info(
+                        `[devuse-timing] ask_in_app ${JSON.stringify({
+                          destination: askRes.destination,
+                          pathUsed: askRes.pathUsed,
+                          verdict: askRes.verdict,
+                          readReply,
+                          ...askRes.timings,
+                        })}`,
+                      );
+                    }
                     return {
                       ok: askRes.ok,
                       verdict: askRes.verdict,

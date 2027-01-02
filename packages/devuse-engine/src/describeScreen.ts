@@ -86,6 +86,8 @@ export const DEFAULT_PRIVACY_DENYLIST = [
 
 const USER_EXPLICIT_SEND_RE =
   /(?:\b(?:send|submit|ask|post|reply|press\s+enter)\b|ابعت|ابعث|ارسل|أرسل|ارسله|اسال|اسأل|اساله|اسأله|رد\s+عليه|اضغط\s+انتر|ابعتله)/i;
+const USER_EXPLICIT_PUBLISH_RE =
+  /(?:\b(?:publish|post|send|submit|execute)\b|انشر|نشر|ابعت|ابعث|ارسل|أرسل|نفذ|نفّذ)/i;
 
 const SENSITIVE_DELETE_RE =
   /(?:\b(?:delete|remove|erase|trash|drop|destroy|format|wipe|uninstall)\b|حذف|احذف|امسح|مسح|ازالة|إزالة)/i;
@@ -96,26 +98,48 @@ const SENSITIVE_PAYMENT_RE =
 const SENSITIVE_SEND_TARGET_RE =
   /(?:\b(?:send|submit|post|tweet|email|mail)\b|ارسال|إرسال|ابعت|نشر)/i;
 
+export function isNonIdempotentSubmitTarget(targetText: string): boolean {
+  const t = (targetText || '').trim();
+  if (!t) return false;
+  return SENSITIVE_SEND_TARGET_RE.test(t) || SENSITIVE_PUBLISH_RE.test(t);
+}
+
 export interface ActionConfirmationDecision {
   requiresConfirmation: boolean;
-  category?: 'delete' | 'publish' | 'payment' | 'model_decided_send';
+  category?: 'delete' | 'publish' | 'payment' | 'model_decided_send' | 'model_authored_text';
   reason?: string;
 }
 
 /**
  * Confirmation policy:
- * - Delete, publish, and payment actions ALWAYS require confirmation.
- * - Sending/submitting: NO extra confirmation when the user explicitly dictated
- *   sending in their command; STILL confirm when the model decided to send on its own.
+ * - Delete and payment actions ALWAYS require confirmation.
+ * - Model-authored text (text not dictated verbatim by the user): show it and wait for user yes.
+ * - User explicitly says "انشر / ابعت / نفذ" + their exact dictated text: fill & press, NO extra prompt.
+ * - Publish/send without user's explicit verbatim text: confirm first.
  */
 export function classifySensitiveActionConfirmation(params: {
   tool: string;
   userPrompt: string;
   targetText?: string;
   submit?: boolean;
+  typedText?: string;
+  textAuthoredByModel?: boolean;
 }): ActionConfirmationDecision {
   const target = (params.targetText || '').trim();
   const prompt = (params.userPrompt || '').trim();
+  const typed = (params.typedText || '').trim();
+  const userDictatedTypedText =
+    typed.length > 0 && prompt.toLowerCase().includes(typed.toLowerCase());
+
+  if (params.textAuthoredByModel === true) {
+    return {
+      requiresConfirmation: true,
+      category: 'model_authored_text',
+      reason: typed
+        ? `ده النص اللي كتبته:\n"${typed}"\nتحب أنشره / أبعته؟`
+        : 'النص مكتوب بواسطة الموديل — تحب توافق على الإرسال/النشر؟',
+    };
+  }
 
   if (params.tool === 'click_on_screen') {
     if (SENSITIVE_PAYMENT_RE.test(target)) {
@@ -133,6 +157,10 @@ export function classifySensitiveActionConfirmation(params: {
       };
     }
     if (SENSITIVE_PUBLISH_RE.test(target)) {
+      // If user explicitly dictated "انشر / ابعت / نفذ" + their exact text, no extra prompt
+      if (USER_EXPLICIT_PUBLISH_RE.test(prompt) && userDictatedTypedText) {
+        return { requiresConfirmation: false };
+      }
       return {
         requiresConfirmation: true,
         category: 'publish',

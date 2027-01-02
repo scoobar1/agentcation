@@ -20,6 +20,7 @@ interface DevuseComposerProps {
   onSend: () => void
   onStop: () => void
   onDescribeScreen: () => void
+  onStartLiveVoice?: () => void
 }
 
 const WAVE_BAR_COUNT = 28
@@ -48,6 +49,7 @@ export function DevuseComposer({
   onDraftChange,
   onSend,
   onStop,
+  onStartLiveVoice,
 }: DevuseComposerProps) {
   const copy = devuseCopy(lang)
   const isAr = lang === 'ar'
@@ -307,6 +309,10 @@ export function DevuseComposer({
     }
     if (hasDraft) {
       if (canSend) onSend()
+      return
+    }
+    if (onStartLiveVoice) {
+      onStartLiveVoice()
       return
     }
     void startVoiceRecording()
